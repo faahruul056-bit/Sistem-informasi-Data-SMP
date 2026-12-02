@@ -2388,17 +2388,43 @@ sortedDopLainnya.forEach(item => {
       let avgSiswaPerRombel = stats.totalRombel ? (stats.totalSiswa / stats.totalRombel).toFixed(1) : 0;
 
       function getMinMax(arr, key, isRupiah = true) {
-        if (!arr || arr.length === 0) return { min: '-', max: '-' };
-        let sorted = [...arr].sort((a, b) => a[key] - b[key]);
-        let lowest = sorted[0];
-        let highest = sorted[sorted.length - 1];
-        let valMin = isRupiah ? formatRupiah(lowest[key]) : formatAngka(lowest[key]);
-        let valMax = isRupiah ? formatRupiah(highest[key]) : formatAngka(highest[key]);
-        return {
-          min: lowest.nama + ' (' + valMin + ')',
-          max: highest.nama + ' (' + valMax + ')'
-        };
-      }
+  if (!arr || arr.length === 0) return { min: '-', max: '-' };
+
+  // 1. Pisahkan sekolah yang punya nominal/jumlah (> 0) dan yang 0
+  const validArr = arr.filter(item => (Number(item[key]) || 0) > 0);
+  const zeroCount = arr.length - validArr.length;
+
+  // Jika semua sekolah bernilai 0
+  if (validArr.length === 0) {
+    return {
+      min: '<span class="text-slate-400 italic">Tidak ada tagihan / data</span>',
+      max: '<span class="text-slate-400 italic">Tidak ada tagihan / data</span>'
+    };
+  }
+
+  // 2. Urutkan hanya sekolah yang nilainya > 0
+  const sorted = [...validArr].sort((a, b) => a[key] - b[key]);
+  const minVal = sorted[0][key];
+  const maxVal = sorted[sorted.length - 1][key];
+
+  // 3. Tangani jika ada lebih dari 1 sekolah dengan nilai tertinggi/terendah yang sama
+  const lowestSchools = sorted.filter(item => item[key] === minVal).map(item => item.nama).join(', ');
+  const highestSchools = sorted.filter(item => item[key] === maxVal).map(item => item.nama).join(', ');
+
+  const fmtMin = isRupiah ? formatRupiah(minVal) : formatAngka(minVal);
+  const fmtMax = isRupiah ? formatRupiah(maxVal) : formatAngka(maxVal);
+
+  // 4. Tambahkan info tambahan jika ada sekolah yang bernilai 0
+  const zeroLabel = isRupiah ? 'Rp 0 / tidak berlaku' : '0 / belum mengisi';
+  const zeroNote = zeroCount > 0
+    ? `<span class="block text-[9px] text-slate-400 font-normal mt-0.5">(${zeroCount} sekolah ${zeroLabel})</span>`
+    : '';
+
+  return {
+    min: `${lowestSchools} (${fmtMin})${zeroNote}`,
+    max: `${highestSchools} (${fmtMax})`
+  };
+}
 
       const an = stats.analysisList || [];
 
