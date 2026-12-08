@@ -707,6 +707,29 @@ function toggleMobileMenu() {
       container.innerHTML = html;
     }
 
+    function mergeCloudMetadata(incomingDb) {
+      const localDb = JSON.parse(localStorage.getItem('sidsa_db_v10')) || {};
+      Object.keys(incomingDb).forEach(ta => {
+        if (localDb[ta]) {
+          incomingDb[ta].forEach(incSchool => {
+            const locSchool = localDb[ta].find(s => s.npsn === incSchool.npsn);
+            if (locSchool) {
+              incSchool.lastUpdate = incSchool.timestamp || locSchool.lastUpdate || "-";
+              incSchool.lastUpdateIdentitas = incSchool.lastUpdateIdentitas || locSchool.lastUpdateIdentitas || "";
+              incSchool.lastUpdateSiswa = incSchool.lastUpdateSiswa || locSchool.lastUpdateSiswa || "";
+              incSchool.lastUpdatePendidik = incSchool.lastUpdatePendidik || locSchool.lastUpdatePendidik || "";
+              incSchool.lastUpdateKeuangan = incSchool.lastUpdateKeuangan || locSchool.lastUpdateKeuangan || "";
+              incSchool.lastUpdateDokumen = incSchool.lastUpdateDokumen || locSchool.lastUpdateDokumen || "";
+              incSchool.lastUpdateSpmb = incSchool.lastUpdateSpmb || locSchool.lastUpdateSpmb || "";
+              incSchool.hasDataRevision = incSchool.hasDataRevision !== undefined ? incSchool.hasDataRevision : (locSchool.hasDataRevision || false);
+              incSchool.lastUpdatedModule = incSchool.lastUpdatedModule || locSchool.lastUpdatedModule || "";
+            }
+          });
+        }
+      });
+      return incomingDb;
+    }
+    
     window.onload = function() {
       if (!currentSession || !currentSession.role || !currentSession.user) {
         window.location.href = 'login.html';
@@ -1861,7 +1884,7 @@ function setDashboardChartMode(mode) {
               .then(res => res.json())
               .then(resData => {
                 if (resData && resData.status === "success" && resData.db) {
-                  db = resData.db;
+                  db = mergeCloudMetadata(resData.db);
                   localStorage.setItem('sidsa_db_v10', JSON.stringify(db));
                 }
                 loadingOverlay.classList.add('hidden');
