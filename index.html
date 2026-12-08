@@ -427,6 +427,110 @@
     }
 
     let activeTab = 'dashboard';
+    // STATE GRAFIK & FILTER DASHBOARD
+let chartSiswaInstance = null;
+let chartSdmInstance = null;
+let chartSpmbAnalisisInstance = null;
+let dashboardChartMode = 'auto'; // 'auto' | 'per_sekolah' | 'multi_tahun'
+let dashFilterAkred = 'ALL';
+let dashFilterBerkas = 'ALL';
+let dashSortBy = 'siswa_desc';
+
+// HELPER METRIK LENGKAP PER SEKOLAH
+function getSchoolMetrics(s) {
+  const k7 = (s.siswa?.k7L || 0) + (s.siswa?.k7P || 0);
+  const k8 = (s.siswa?.k8L || 0) + (s.siswa?.k8P || 0);
+  const k9 = (s.siswa?.k9L || 0) + (s.siswa?.k9P || 0);
+  const totalSiswa = k7 + k8 + k9;
+  const totalRombel = (s.siswa?.r7 || 0) + (s.siswa?.r8 || 0) + (s.siswa?.r9 || 0);
+  const avgRombel = totalRombel > 0 ? (totalSiswa / totalRombel) : 0;
+
+  const totalGuru = (s.pendidik?.L || 0) + (s.pendidik?.P || 0);
+  const gpw = s.pendidik?.gpw || 0;
+  const guruRasio = totalGuru - gpw;
+  const rasioGuruSiswa = guruRasio > 0 ? (totalSiswa / guruRasio).toFixed(1) : '0';
+  const gpwPct = totalGuru > 0 ? ((gpw / totalGuru) * 100) : 0;
+
+  const totalTendik = (s.tendik?.L || 0) + (s.tendik?.P || 0);
+  const rasioTendikSiswa = totalTendik > 0 ? (totalSiswa / totalTendik).toFixed(1) : '-';
+
+  // Keuangan
+  const keu = s.keuangan || {};
+  const u7 = keu.siswaUmum7 ?? k7;
+  const u8 = keu.siswaUmum8 ?? k8;
+  const u9 = keu.siswaUmum9 ?? k9;
+  const t7 = keu.siswaTniau7 ?? 0;
+  const t8 = keu.siswaTniau8 ?? 0;
+  const t9 = keu.siswaTniau9 ?? 0;
+
+  const dopBlnDasar = (u7 * (keu.dopUmum7 || 0)) + (u8 * (keu.dopUmum8 || 0)) + (u9 * (keu.dopUmum9 || 0)) +
+                      (t7 * (keu.dopTniau7 || 0)) + (t8 * (keu.dopTniau8 || 0)) + (t9 * (keu.dopTniau9 || 0));
+  const dopThnDasar = (u7 * (keu.dopUmumThn7 || 0)) + (u8 * (keu.dopUmumThn8 || 0)) + (u9 * (keu.dopUmumThn9 || 0)) +
+                      (t7 * (keu.dopTniauThn7 || 0)) + (t8 * (keu.dopTniauThn8 || 0)) + (t9 * (keu.dopTniauThn9 || 0));
+
+  let dopLainBln = 0, dopLainThn = 0;
+  if (Array.isArray(keu.dopLainnyaList)) {
+    keu.dopLainnyaList.forEach(item => {
+      const sub = (parseFloat(item.nominal) || 0) * (parseInt(item.jumlahSiswa) || 0);
+      if ((item.tipe || 'Bulanan') === 'Bulanan') dopLainBln += sub;
+      else dopLainThn += sub;
+    });
+  }
+
+  const totalDopSetahun = (dopBlnDasar + dopLainBln) * 12;
+  const totalDopTahunanRutin = dopThnDasar + dopLainThn;
+
+  let dspLain = 0;
+  if (Array.isArray(keu.dspLainnyaList)) {
+    keu.dspLainnyaList.forEach(item => {
+      dspLain += (parseFloat(item.nominal) || 0) * (parseInt(item.jumlahSiswa) || 0);
+    });
+  }
+  const totalDSP = ((keu.dspGel1 || 0) * (keu.dspSiswa1 || 0)) +
+                   ((keu.dspGel2 || 0) * (keu.dspSiswa2 || 0)) +
+                   ((keu.dspGel3 || 0) * (keu.dspSiswa3 || 0)) + dspLain;
+  const totalRPSS = (keu.rpssSumber01 || 0) + (keu.rpssSumber02 || 0) + (keu.rpssSumber03 || 0);
+  const grandTotalKas = totalDopSetahun + totalDopTahunanRutin + totalDSP + totalRPSS;
+  const unitRevenue = totalSiswa > 0 ? Math.round(grandTotalKas / totalSiswa) : 0;
+
+  // SPMB
+  const spmbTarget = s.spmb?.target || 0;
+  let spmbP = 0, spmbD = 0, spmbDU = 0;
+  if (s.spmb?.detail) {
+    Object.values(s.spmb.detail).forEach(b => {
+      spmbP += (b.p || 0);
+      spmbD += (b.d || 0);
+      spmbDU += (b.du || 0);
+    });
+  }
+  const spmbPct = spmbTarget > 0 ? Math.min(Math.round((spmbDU / spmbTarget) * 100), 100) : 0;
+  const spmbConversion = spmbP > 0 ? ((spmbDU / spmbP) * 100).toFixed(1) : '0.0';
+
+  // Kelengkapan 13 Berkas
+  let validDocsCount = 0, revisiDocsCount = 0, menungguDocsCount = 0;
+  if (s.dokumenLaporan) {
+    Object.values(s.dokumenLaporan).forEach(d => {
+      if (d.status === 'Valid') validDocsCount++;
+      else if (d.status === 'Perlu Perbaikan') revisiDocsCount++;
+      else if (d.status === 'Menunggu Validasi') menungguDocsCount++;
+    });
+  }
+  if (s.legalitas) {
+    ['statusAkreditasi', 'statusSKPendirian', 'statusSKIzin'].forEach(k => {
+      if (s.legalitas[k] === 'Valid') validDocsCount++;
+      else if (s.legalitas[k] === 'Perlu Perbaikan') revisiDocsCount++;
+      else if (s.legalitas[k] === 'Menunggu Validasi') menungguDocsCount++;
+    });
+  }
+
+  return {
+    k7, k8, k9, totalSiswa, totalRombel, avgRombel,
+    totalGuru, guruRasio, rasioGuruSiswa, gpw, gpwPct, totalTendik, rasioTendikSiswa,
+    totalDopSetahun, totalDopTahunanRutin, totalDSP, totalRPSS, grandTotalKas, unitRevenue,
+    spmbTarget, spmbP, spmbD, spmbDU, spmbPct, spmbConversion,
+    validDocsCount, revisiDocsCount, menungguDocsCount
+  };
+}
     let db = JSON.parse(localStorage.getItem('sidsa_db_v10')) || {};
 function toggleMobileMenu() {
   const sidebar = document.getElementById('mobileSidebar');
@@ -1163,98 +1267,121 @@ function toggleMobileMenu() {
       const stats = calcStats(list);
 
       if (page === 'dashboard') {
-        // Sort array list berdasarkan total siswa (Descending)
-        list.sort((a, b) => {
-          const totalA = (a.siswa.k7L + a.siswa.k7P) + (a.siswa.k8L + a.siswa.k8P) + (a.siswa.k9L + a.siswa.k9P);
-          const totalB = (b.siswa.k7L + b.siswa.k7P) + (b.siswa.k8L + b.siswa.k8P) + (b.siswa.k9L + b.siswa.k9P);
-          return totalB - totalA;
+        // 1. Terapkan Quick Filter (Akreditasi & Kelengkapan Berkas)
+        let filteredDash = list.filter(s => {
+          const m = getSchoolMetrics(s);
+          if (dashFilterAkred !== 'ALL') {
+            if (dashFilterAkred === 'BELUM') {
+              if (['A', 'B', 'C'].includes(s.akreditasi)) return false;
+            } else if (s.akreditasi !== dashFilterAkred) {
+              return false;
+            }
+          }
+          if (dashFilterBerkas === 'LENGKAP' && m.validDocsCount < 13) return false;
+          if (dashFilterBerkas === 'BELUM' && m.validDocsCount === 13) return false;
+          if (dashFilterBerkas === 'REVISI' && m.revisiDocsCount === 0) return false;
+          return true;
         });
 
-        let colspanEmpty = (role === 'ADMIN' || role === 'PIMPINAN') ? 12 : 11;
-        let rasioTh = (role === 'ADMIN' || role === 'PIMPINAN') ? '<th class="p-3.5 text-center">Rasio (G:S)</th>' : '';
+        // 2. Terapkan Sorting
+        filteredDash.sort((a, b) => {
+          const mA = getSchoolMetrics(a);
+          const mB = getSchoolMetrics(b);
+          if (dashSortBy === 'siswa_asc') return mA.totalSiswa - mB.totalSiswa;
+          if (dashSortBy === 'spmb_desc') return mB.spmbPct - mA.spmbPct;
+          if (dashSortBy === 'berkas_desc') return mB.validDocsCount - mA.validDocsCount;
+          if (dashSortBy === 'nama_asc') return a.nama.localeCompare(b.nama);
+          return mB.totalSiswa - mA.totalSiswa; // default: siswa_desc
+        });
+
         let tableRows = '';
-
-        if (list.length === 0) {
-          tableRows = `<tr><td colspan="${colspanEmpty}" class="p-4 text-center text-slate-400 italic">Belum ada sekolah yang terdaftar/mengisi data.</td></tr>`;
+        if (filteredDash.length === 0) {
+          tableRows = '<tr><td colspan="7" class="p-6 text-center text-slate-400 italic">Tidak ada data sekolah yang sesuai dengan filter.</td></tr>';
         } else {
-          list.forEach(s => {
-            const totalS = (s.siswa.k7L + s.siswa.k7P) + (s.siswa.k8L + s.siswa.k8P) + (s.siswa.k9L + s.siswa.k9P);
-            const totalR = s.siswa.r7 + s.siswa.r8 + s.siswa.r9;
-            const avgRombel = totalR > 0 ? (totalS / totalR).toFixed(1) : 0;
-            const totalG = (s.pendidik.L || 0) + (s.pendidik.P || 0);
-            const totalT = (s.tendik.L || 0) + (s.tendik.P || 0);
-            
-            // Hitung Rasio Per Sekolah (Skip GPW)
-            const gpw = s.pendidik.gpw || 0;
-            const guruRasio = totalG - gpw;
-            const rasioTeks = guruRasio > 0 ? "1 : " + (totalS / guruRasio).toFixed(1) : "0";
-            let rasioCell = (role === 'ADMIN' || role === 'PIMPINAN') ? `<td class="p-3.5 text-center font-bold text-emerald-600">${rasioTeks}</td>` : '';
+          filteredDash.forEach(s => {
+            const m = getSchoolMetrics(s);
 
-            // 1. Badge Akreditasi di bawah nama sekolah
-            let akredBadge = '';
-            if (s.akreditasi === 'A') akredBadge = '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">Akred: A</span>';
-            else if (s.akreditasi === 'B') akredBadge = '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700 border border-blue-200">Akred: B</span>';
-            else if (s.akreditasi === 'C') akredBadge = '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700 border border-amber-200">Akred: C</span>';
-            else if (s.akreditasi === 'TT' || s.akreditasi === 'D') akredBadge = '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">TT</span>';
-            else akredBadge = '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">Belum Akred</span>';
+            // Badge Akreditasi
+            let akredBadge = '<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">Belum Akred</span>';
+            if (s.akreditasi === 'A') akredBadge = '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">Akred: A</span>';
+            else if (s.akreditasi === 'B') akredBadge = '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700 border border-blue-200">Akred: B</span>';
+            else if (s.akreditasi === 'C') akredBadge = '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700 border border-amber-200">Akred: C</span>';
+            else if (s.akreditasi === 'TT' || s.akreditasi === 'D') akredBadge = '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">TT</span>';
 
-            // 2. Progres SPMB (Daftar Ulang vs Target)
-            const spmbTarget = s.spmb?.target || 0;
-            let spmbDaftarUlang = 0;
-            if (s.spmb?.detail) {
-              Object.values(s.spmb.detail).forEach(b => {
-                spmbDaftarUlang += (b.du || 0);
-              });
+            // Indikator Kapasitas Rombel
+            let rombelColor = 'text-slate-500';
+            let rombelNote = '';
+            if (m.totalRombel > 0 && m.avgRombel > 32) {
+              rombelColor = 'text-rose-600 font-bold';
+              rombelNote = ' • Padat';
+            } else if (m.totalRombel > 0 && m.avgRombel < 20) {
+              rombelColor = 'text-amber-600 font-bold';
+              rombelNote = ' • Minim';
             }
-            const spmbPct = spmbTarget > 0 ? Math.min(Math.round((spmbDaftarUlang / spmbTarget) * 100), 100) : 0;
-            const spmbCellHtml = spmbTarget > 0
-              ? `<span class="font-bold text-slate-700">${formatAngka(spmbDaftarUlang)}/${formatAngka(spmbTarget)}</span> <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${spmbPct >= 100 ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-50 text-brand-blue'}">(${spmbPct}%)</span>`
+
+            // Mini Progress Bar SPMB
+            const spmbBarColor = m.spmbPct >= 80 ? 'bg-emerald-500' : (m.spmbPct >= 50 ? 'bg-amber-500' : 'bg-rose-500');
+            const spmbCellHtml = m.spmbTarget > 0
+              ? `<div class="w-28 mx-auto space-y-1">
+                   <div class="flex justify-between text-[11px] font-bold">
+                     <span class="text-slate-700">${formatAngka(m.spmbDU)}/${formatAngka(m.spmbTarget)}</span>
+                     <span class="text-brand-blue">${m.spmbPct}%</span>
+                   </div>
+                   <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                     <div class="h-full ${spmbBarColor} rounded-full" style="width:${m.spmbPct}%"></div>
+                   </div>
+                 </div>`
               : `<span class="text-slate-400 italic text-[11px]">Belum diatur</span>`;
 
-            // 3. Progres Berkas Valid (10 Dokumen Laporan + 3 Berkas Legalitas)
-            let validDocsCount = 0;
-            if (s.dokumenLaporan) {
-              Object.values(s.dokumenLaporan).forEach(d => {
-                if (d.status === 'Valid') validDocsCount++;
-              });
-            }
-            if (s.legalitas) {
-              if (s.legalitas.statusAkreditasi === 'Valid') validDocsCount++;
-              if (s.legalitas.statusSKPendirian === 'Valid') validDocsCount++;
-              if (s.legalitas.statusSKIzin === 'Valid') validDocsCount++;
-            }
-            let docBadgeClass = 'bg-slate-100 text-slate-500 border-slate-200';
-            if (validDocsCount === 13) docBadgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-300';
-            else if (validDocsCount > 0) docBadgeClass = 'bg-amber-50 text-amber-800 border-amber-200';
+            // Mini Progress Bar 13 Berkas
+            const docPct = Math.round((m.validDocsCount / 13) * 100);
+            const docBarColor = m.validDocsCount === 13 ? 'bg-emerald-500' : (m.validDocsCount >= 7 ? 'bg-amber-500' : 'bg-rose-500');
+            const revisiTag = m.revisiDocsCount > 0 ? `<span class="text-[9px] font-bold text-rose-600 block">${m.revisiDocsCount} Revisi</span>` : '';
 
-            // 4. Status Data & Perubahan
-            let statusBadge = s.hasDataRevision ? 
-              `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300" title="${s.lastUpdate || ''}"><i data-lucide="refresh-cw" class="w-3 h-3 text-emerald-600"></i> Update: ${s.lastUpdatedModule || 'Data'}</span>` : 
-              `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">Terdaftar</span>`;
+            // Status Update
+            const statusBadge = s.hasDataRevision
+              ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300" title="${s.lastUpdate || ''}"><i data-lucide="refresh-cw" class="w-2.5 h-2.5 text-emerald-600"></i> ${s.lastUpdatedModule || 'Diperbarui'}</span>`
+              : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">Terdaftar</span>`;
+
+            const rasioSub = (role === 'ADMIN' || role === 'PIMPINAN')
+              ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Rasio 1 : ${m.rasioGuruSiswa}</span>`
+              : '';
 
             tableRows += `
               <tr class="hover:bg-slate-50/80 transition">
-                <td class="p-3.5 font-semibold text-brand-blue">
-                  ${s.nama}
-                  <div class="mt-0.5 flex items-center flex-wrap gap-y-1">
-                    <span class="text-slate-400 font-normal">NPSN: ${s.npsn}</span>
+                <td class="p-3.5">
+                  <div class="font-bold text-brand-blue text-xs leading-snug">${s.nama}</div>
+                  <div class="mt-1 flex items-center flex-wrap gap-1.5 text-[11px] text-slate-500">
+                    <span>NPSN: ${s.npsn}</span>
+                    <span>•</span>
+                    <span>Lanud ${s.cabang}</span>
                     ${akredBadge}
                   </div>
                 </td>
-                <td class="p-3.5 font-medium text-slate-600">${s.cabang}</td>
-                <td class="p-3.5 text-center font-bold text-slate-700">${formatAngka(totalS)}</td>
-                <td class="p-3.5 text-center font-medium text-slate-600">${formatAngka(totalR)}</td>
-                <td class="p-3.5 text-center font-bold text-brand-blue">${avgRombel}</td>
-                <td class="p-3.5 text-center font-medium text-slate-600">${formatAngka(totalG)}</td>
-                <td class="p-3.5 text-center font-medium text-slate-600">${formatAngka(totalT)}</td>
-                ${rasioCell}
-                <td class="p-3.5 text-center whitespace-nowrap">${spmbCellHtml}</td>
                 <td class="p-3.5 text-center">
-                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${docBadgeClass}">${validDocsCount}/13</span>
+                  <div class="font-black text-slate-800 text-xs">${formatAngka(m.totalSiswa)} Siswa</div>
+                  <div class="text-[11px] ${rombelColor} mt-0.5">${formatAngka(m.totalRombel)} Rombel (${m.avgRombel.toFixed(1)}/rmbl${rombelNote})</div>
+                </td>
+                <td class="p-3.5 text-center">
+                  <div class="font-bold text-slate-700 text-xs">${formatAngka(m.totalGuru)} Guru • ${formatAngka(m.totalTendik)} Tendik</div>
+                  ${rasioSub}
+                </td>
+                <td class="p-3.5 text-center">${spmbCellHtml}</td>
+                <td class="p-3.5 text-center">
+                  <div class="w-24 mx-auto space-y-1">
+                    <div class="flex justify-between text-[11px] font-bold">
+                      <span class="text-slate-700">${m.validDocsCount}/13</span>
+                      <span class="text-slate-500">${docPct}%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                      <div class="h-full ${docBarColor} rounded-full" style="width:${docPct}%"></div>
+                    </div>
+                    ${revisiTag}
+                  </div>
                 </td>
                 <td class="p-3.5 text-center">${statusBadge}</td>
                 <td class="p-3.5 text-center">
-                  <button onclick="showDetailModal('${s.npsn}')" class="inline-flex items-center gap-1 bg-blue-50 hover:bg-blue-100 text-brand-blue border border-blue-200 text-[11px] font-bold px-2.5 py-1 rounded-xl transition" title="Lihat Detail Sekolah">
+                  <button onclick="showDetailModal('${s.npsn}')" class="inline-flex items-center gap-1 bg-blue-50 hover:bg-brand-blue hover:text-white text-brand-blue border border-blue-200 text-[11px] font-bold px-3 py-1.5 rounded-xl transition shadow-sm">
                     <i data-lucide="eye" class="w-3.5 h-3.5"></i> Detail
                   </button>
                 </td>
@@ -1262,124 +1389,98 @@ function toggleMobileMenu() {
           });
         }
 
-        let totalSekolahCardHtml = role === 'SEKOLAH' ? '' : '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-blue-50 text-brand-blue rounded-xl"><i data-lucide="school" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Sekolah Mengisi</p><h3 class="text-xl font-black text-slate-800">' + formatAngka(stats.totalSekolah) + ' / ' + formatAngka(TOTAL_SMP_ANGKASA) + '</h3></div></div>';
-        
-        let gridColClass = role === 'SEKOLAH' ? 'sm:grid-cols-3' : 'sm:grid-cols-3 lg:grid-cols-4';
-        let chartTitleBar = 'Tren Siswa per Tahun Ajaran';
+        const totalSekolahCardHtml = role === 'SEKOLAH' ? '' : `<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-blue-50 text-brand-blue rounded-xl"><i data-lucide="school" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Sekolah Mengisi</p><h3 class="text-xl font-black text-slate-800">${formatAngka(stats.totalSekolah)} / ${formatAngka(TOTAL_SMP_ANGKASA)}</h3></div></div>`;
+        const gridColClass = role === 'SEKOLAH' ? 'sm:grid-cols-3' : 'sm:grid-cols-3 lg:grid-cols-4';
 
-        container.innerHTML = '<div class="grid grid-cols-2 ' + gridColClass + ' gap-4">' +
-          totalSekolahCardHtml +
-          '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-amber-50 text-amber-600 rounded-xl"><i data-lucide="users" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Peserta Didik</p><h3 class="text-xl font-black text-slate-800">' + formatAngka(stats.totalSiswa) + '</h3></div></div>' +
-          '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-indigo-50 text-indigo-600 rounded-xl"><i data-lucide="layers" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Rombel</p><h3 class="text-xl font-black text-slate-800">' + formatAngka(stats.totalRombel) + '</h3></div></div>' +
-          '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-teal-50 text-teal-600 rounded-xl"><i data-lucide="calculator" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Rata-Rata / Rombel</p><h3 class="text-xl font-black text-slate-800">' + stats.avgRombel + '</h3></div></div>' +
-          '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-violet-50 text-violet-600 rounded-xl"><i data-lucide="graduation-cap" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Pendidik (Guru)</p><h3 class="text-xl font-black text-slate-800">' + formatAngka(stats.totalPendidik) + '</h3></div></div>' +
-          '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-cyan-50 text-cyan-600 rounded-xl"><i data-lucide="briefcase" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Tendik</p><h3 class="text-xl font-black text-slate-800">' + formatAngka(stats.totalTendik) + '</h3></div></div>' +
-          '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-emerald-50 text-emerald-600 rounded-xl"><i data-lucide="user-check" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Rasio Guru : Siswa</p><h3 class="text-xl font-black text-slate-800">1 : ' + stats.rasioGuruSiswa + '</h3></div></div>' +
-          '<div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-rose-50 text-rose-600 rounded-xl"><i data-lucide="trending-up" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Capaian Target SPMB</p><div class="flex items-baseline gap-1.5 flex-wrap"><h3 class="text-lg font-black text-slate-800">' + formatAngka(stats.totalSpmbDU) + '/' + formatAngka(stats.totalTargetSpmb) + '</h3><span class="text-[11px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-md border border-rose-200">' + stats.spmbPct + '%</span></div></div></div>' +        '</div>' +
-        '<div class="grid grid-cols-1 lg:grid-cols-2 gap-6"><div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm"><h4 class="font-bold text-slate-800 text-sm mb-4 flex items-center gap-2"><i data-lucide="bar-chart-2" class="w-4 h-4 text-brand-blue"></i> ' + chartTitleBar + '</h4><canvas id="chartSiswa" class="max-h-64"></canvas></div><div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm"><h4 class="font-bold text-slate-800 text-sm mb-4 flex items-center gap-2"><i data-lucide="pie-chart" class="w-4 h-4 text-brand-orange"></i> Komposisi Guru (GTY, CGTY, DPK, GPW)</h4><canvas id="chartSDM" class="max-h-64"></canvas></div></div><div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden"><div class="p-4.5 bg-slate-50/50 border-b border-slate-200 flex justify-between items-center"><h4 class="font-bold text-slate-800 text-sm">Ringkasan Data Sekolah</h4><span class="text-xs font-semibold text-slate-500 bg-white px-3 py-1 rounded-xl border border-slate-200">Tahun Ajaran ' + selectedTA + '</span></div><div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200"><tr><th class="p-3.5">NPSN & Nama Sekolah</th><th class="p-3.5">Nama Lanud</th><th class="p-3.5 text-center">Total Siswa</th><th class="p-3.5 text-center">Rombel</th><th class="p-3.5 text-center">Rata-Rata / Rombel</th><th class="p-3.5 text-center">Pendidik</th><th class="p-3.5 text-center">Tendik</th>' + rasioTh + '<th class="p-3.5 text-center">Progres SPMB</th><th class="p-3.5 text-center">Berkas Valid</th><th class="p-3.5 text-center">Status Data & Perubahan</th><th class="p-3.5 text-center">Aksi</th></tr></thead><tbody class="divide-y divide-slate-100">' + tableRows + '</tbody></table></div></div>';
-        setTimeout(() => {
-          const ctx1 = document.getElementById('chartSiswa');
-          if (ctx1) {
-            let chartLabels = [];
-            let chartDataSiswa = [];
+        // Tombol Toggle Mode Grafik (Khusus Admin/Pimpinan)
+        const chartToggleHtml = role !== 'SEKOLAH'
+          ? `<div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-[10px] font-bold">
+               <button onclick="setDashboardChartMode('per_sekolah')" id="btnChartPerSekolah" class="px-2.5 py-1 rounded-lg transition">Per Sekolah</button>
+               <button onclick="setDashboardChartMode('multi_tahun')" id="btnChartMultiTahun" class="px-2.5 py-1 rounded-lg transition">Tren Tahun</button>
+             </div>`
+          : '';
 
-            // Ambil semua tahun ajaran yang ada di database
-            const taKeys = Object.keys(db).sort();
-            
-            taKeys.forEach(taYear => {
-              chartLabels.push(taYear);
-              
-              if (role === 'SEKOLAH') {
-                // Logika lama: Tarik data 1 sekolah aja
-                const schoolTA = db[taYear].find(s => s.npsn === npsn);
-                if (schoolTA) {
-                  chartDataSiswa.push((schoolTA.siswa.k7L + schoolTA.siswa.k7P) + (schoolTA.siswa.k8L + schoolTA.siswa.k8P) + (schoolTA.siswa.k9L + schoolTA.siswa.k9P));
-                } else {
-                  chartDataSiswa.push(0);
-                }
-              } else {
-                // LOGIKA BARU ADMIN/PIMPINAN: Agregat/jumlahkan total siswa semua sekolah di tahun tersebut
-                let totalSiswaSemuaSekolah = 0;
-                if (db[taYear] && Array.isArray(db[taYear])) {
-                  db[taYear].forEach(s => {
-                    // Kecualikan akun PUSAT agar tidak ikut terhitung
-                    if (s.npsn !== "PUSAT" && s.npsn !== "-") {
-                      totalSiswaSemuaSekolah += (s.siswa.k7L + s.siswa.k7P) + (s.siswa.k8L + s.siswa.k8P) + (s.siswa.k9L + s.siswa.k9P);
-                    }
-                  });
-                }
-                chartDataSiswa.push(totalSiswaSemuaSekolah);
-              }
-            });
+        // Quick Filter Controls (Khusus Admin/Pimpinan)
+        const quickFilterHtml = role !== 'SEKOLAH'
+          ? `<div class="flex flex-wrap items-center gap-2">
+               <select onchange="dashFilterAkred=this.value; renderPage('dashboard')" class="text-[11px] font-semibold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white text-slate-700 outline-none focus:ring-2 focus:ring-brand-blue">
+                 <option value="ALL" ${dashFilterAkred==='ALL'?'selected':''}>Semua Akreditasi</option>
+                 <option value="A" ${dashFilterAkred==='A'?'selected':''}>Akreditasi A</option>
+                 <option value="B" ${dashFilterAkred==='B'?'selected':''}>Akreditasi B</option>
+                 <option value="C" ${dashFilterAkred==='C'?'selected':''}>Akreditasi C</option>
+                 <option value="BELUM" ${dashFilterAkred==='BELUM'?'selected':''}>TT / Belum Akred</option>
+               </select>
+               <select onchange="dashFilterBerkas=this.value; renderPage('dashboard')" class="text-[11px] font-semibold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white text-slate-700 outline-none focus:ring-2 focus:ring-brand-blue">
+                 <option value="ALL" ${dashFilterBerkas==='ALL'?'selected':''}>Semua Status Berkas</option>
+                 <option value="LENGKAP" ${dashFilterBerkas==='LENGKAP'?'selected':''}>Berkas Lengkap (13/13)</option>
+                 <option value="BELUM" ${dashFilterBerkas==='BELUM'?'selected':''}>Belum Lengkap (&lt;13)</option>
+                 <option value="REVISI" ${dashFilterBerkas==='REVISI'?'selected':''}>Perlu Perbaikan</option>
+               </select>
+               <select onchange="dashSortBy=this.value; renderPage('dashboard')" class="text-[11px] font-semibold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white text-slate-700 outline-none focus:ring-2 focus:ring-brand-blue">
+                 <option value="siswa_desc" ${dashSortBy==='siswa_desc'?'selected':''}>Urut: Siswa Terbanyak</option>
+                 <option value="siswa_asc" ${dashSortBy==='siswa_asc'?'selected':''}>Urut: Siswa Tersedikit</option>
+                 <option value="spmb_desc" ${dashSortBy==='spmb_desc'?'selected':''}>Urut: SPMB Tertinggi</option>
+                 <option value="berkas_desc" ${dashSortBy==='berkas_desc'?'selected':''}>Urut: Berkas Terbanyak</option>
+                 <option value="nama_asc" ${dashSortBy==='nama_asc'?'selected':''}>Urut: Nama (A-Z)</option>
+               </select>
+             </div>`
+          : `<span class="text-xs font-semibold text-slate-500 bg-white px-3 py-1 rounded-xl border border-slate-200">Tahun Ajaran ${selectedTA}</span>`;
 
-            if (chartLabels.length > 0) {
-              new Chart(ctx1, {
-                type: 'bar',
-                data: {
-                  labels: chartLabels,
-                  datasets: [{
-                    label: 'Jumlah Siswa',
-                    data: chartDataSiswa,
-                    backgroundColor: '#0052cc',
-                    borderRadius: 6
-                  }]
-                },
-                options: { responsive: true, maintainAspectRatio: false }
-              });
-            }
-          }
+        container.innerHTML = `
+          <div class="grid grid-cols-2 ${gridColClass} gap-4">
+            ${totalSekolahCardHtml}
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-amber-50 text-amber-600 rounded-xl"><i data-lucide="users" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Peserta Didik</p><h3 class="text-xl font-black text-slate-800">${formatAngka(stats.totalSiswa)}</h3></div></div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-indigo-50 text-indigo-600 rounded-xl"><i data-lucide="layers" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Rombel</p><h3 class="text-xl font-black text-slate-800">${formatAngka(stats.totalRombel)}</h3></div></div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-teal-50 text-teal-600 rounded-xl"><i data-lucide="calculator" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Rata-Rata / Rombel</p><h3 class="text-xl font-black text-slate-800">${stats.avgRombel}</h3></div></div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-violet-50 text-violet-600 rounded-xl"><i data-lucide="graduation-cap" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Pendidik (Guru)</p><h3 class="text-xl font-black text-slate-800">${formatAngka(stats.totalPendidik)}</h3></div></div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-cyan-50 text-cyan-600 rounded-xl"><i data-lucide="briefcase" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Total Tendik</p><h3 class="text-xl font-black text-slate-800">${formatAngka(stats.totalTendik)}</h3></div></div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-emerald-50 text-emerald-600 rounded-xl"><i data-lucide="user-check" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Rasio Guru : Siswa</p><h3 class="text-xl font-black text-slate-800">1 : ${stats.rasioGuruSiswa}</h3></div></div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-3.5"><div class="p-3.5 bg-rose-50 text-rose-600 rounded-xl"><i data-lucide="trending-up" class="w-6 h-6"></i></div><div><p class="text-xs text-slate-500 font-semibold">Capaian Target SPMB</p><div class="flex items-baseline gap-1.5 flex-wrap"><h3 class="text-lg font-black text-slate-800">${formatAngka(stats.totalSpmbDU)}/${formatAngka(stats.totalTargetSpmb)}</h3><span class="text-[11px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-md border border-rose-200">${stats.spmbPct}%</span></div></div></div>
+          </div>
 
-          const ctx2 = document.getElementById('chartSDM');
-          if (ctx2) {
-            const dataGuru = [stats.totalGTY, stats.totalCGTY, stats.totalDPK, stats.totalGPW];
-            const totalSemuaGuru = dataGuru.reduce((acc, val) => acc + val, 0);
-            const hitungPersen = (val) => totalSemuaGuru > 0 ? ((val / totalSemuaGuru) * 100).toFixed(1) : '0.0';
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col">
+              <div class="flex items-center justify-between gap-2 mb-4">
+                <h4 id="chartSiswaHeading" class="font-bold text-slate-800 text-sm flex items-center gap-2"><i data-lucide="bar-chart-2" class="w-4 h-4 text-brand-blue"></i> Sebaran Siswa per Sekolah</h4>
+                ${chartToggleHtml}
+              </div>
+              <div class="relative h-72 w-full"><canvas id="chartSiswa"></canvas></div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col">
+              <h4 class="font-bold text-slate-800 text-sm mb-4 flex items-center gap-2"><i data-lucide="pie-chart" class="w-4 h-4 text-brand-orange"></i> Komposisi Guru (GTY, CGTY, DPK, GPW)</h4>
+              <div class="relative h-72 w-full"><canvas id="chartSDM"></canvas></div>
+            </div>
+          </div>
 
-            new Chart(ctx2, {
-              type: 'doughnut',
-              data: {
-                labels: [
-                  `GTY (${hitungPersen(stats.totalGTY)}%)`,
-                  `CGTY (${hitungPersen(stats.totalCGTY)}%)`,
-                  `DPK (${hitungPersen(stats.totalDPK)}%)`,
-                  `GPW (${hitungPersen(stats.totalGPW)}%)`
-                ],
-                datasets: [{
-                  data: dataGuru,
-                  backgroundColor: ['#0052cc', '#10b981', '#ffab00', '#8b5cf6'],
-                  borderWidth: 2,
-                  borderColor: '#ffffff'
-                }]
-              },
-              options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                  legend: {
-                    position: 'bottom',
-                    labels: {
-                      boxWidth: 12,
-                      font: { size: 11, weight: 'bold' }
-                    }
-                  },
-                  tooltip: {
-                    callbacks: {
-                      title: function(context) {
-                        const namaKategori = ['GTY', 'CGTY', 'DPK', 'GPW'];
-                        return namaKategori[context[0].dataIndex];
-                      },
-                      label: function(context) {
-                        const jumlah = context.raw || 0;
-                        const persen = hitungPersen(jumlah);
-                        return ` Jumlah: ${formatAngka(jumlah)} Guru (${persen}%)`;
-                      }
-                    }
-                  }
-                }
-              }
-            });
-          }
-        }, 50);
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <div class="p-4 bg-slate-50/70 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h4 class="font-bold text-slate-800 text-sm">Ringkasan Data Sekolah</h4>
+                <p class="text-[11px] text-slate-500">Menampilkan ${filteredDash.length} dari ${list.length} sekolah terdaftar (TA ${selectedTA})</p>
+              </div>
+              ${quickFilterHtml}
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200 text-[11px]">
+                  <tr>
+                    <th class="p-3.5">Sekolah & Akreditasi</th>
+                    <th class="p-3.5 text-center">Siswa & Rombel</th>
+                    <th class="p-3.5 text-center">SDM & Rasio</th>
+                    <th class="p-3.5 text-center">Progres SPMB</th>
+                    <th class="p-3.5 text-center">Berkas Valid</th>
+                    <th class="p-3.5 text-center">Status Data</th>
+                    <th class="p-3.5 text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">${tableRows}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+
+        setTimeout(() => renderDashboardCharts(list, stats, role, npsn), 50);
+      }
 
       } else if (page === 'identitas') {
         container.innerHTML = renderIdentitasModule(list);
@@ -1399,6 +1500,7 @@ function toggleMobileMenu() {
         container.innerHTML = renderDokumenTambahanModule(list);
       } else if (page === 'analisis') {
         container.innerHTML = renderAnalisisModule(list, stats);
+        setTimeout(() => renderAnalisisCharts(list), 50);
       } else if (page === 'validasi') {
         container.innerHTML = renderValidasiModule(list);
       } else if (page === 'laporan') {
@@ -1407,6 +1509,140 @@ function toggleMobileMenu() {
         container.innerHTML = renderPengaturanPasswordModule();
       }
 
+      lucide.createIcons();
+    }
+function setDashboardChartMode(mode) {
+      dashboardChartMode = mode;
+      const list = getFilteredData();
+      const stats = calcStats(list);
+      const { role, npsn } = parseRoleInfo();
+      renderDashboardCharts(list, stats, role, npsn);
+    }
+
+    function renderDashboardCharts(list, stats, role, npsn) {
+      const ctx1 = document.getElementById('chartSiswa');
+      if (ctx1) {
+        if (chartSiswaInstance) chartSiswaInstance.destroy();
+
+        const taKeys = Object.keys(db).sort();
+        const activeMode = (role === 'SEKOLAH')
+          ? 'multi_tahun'
+          : (dashboardChartMode === 'auto' ? (taKeys.length > 1 ? 'multi_tahun' : 'per_sekolah') : dashboardChartMode);
+
+        const btnSekolah = document.getElementById('btnChartPerSekolah');
+        const btnTahun = document.getElementById('btnChartMultiTahun');
+        const heading = document.getElementById('chartSiswaHeading');
+
+        if (btnSekolah && btnTahun) {
+          btnSekolah.className = activeMode === 'per_sekolah' ? 'px-2.5 py-1 rounded-lg bg-brand-blue text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900';
+          btnTahun.className = activeMode === 'multi_tahun' ? 'px-2.5 py-1 rounded-lg bg-brand-blue text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900';
+        }
+
+        if (activeMode === 'per_sekolah') {
+          if (heading) heading.innerHTML = '<i data-lucide="bar-chart-horizontal" class="w-4 h-4 text-brand-blue"></i> Perbandingan Jumlah Siswa per Sekolah';
+          const sortedList = [...list].sort((a, b) => getSchoolMetrics(b).totalSiswa - getSchoolMetrics(a).totalSiswa);
+          const labels = sortedList.map(s => s.nama.replace(/^SMP ANGKASA\s+/i, '').replace(/^MTs ANGKASA\s+/i, 'MTs '));
+          const values = sortedList.map(s => getSchoolMetrics(s).totalSiswa);
+
+          chartSiswaInstance = new Chart(ctx1, {
+            type: 'bar',
+            data: {
+              labels: labels,
+              datasets: [{
+                label: 'Total Siswa',
+                data: values,
+                backgroundColor: '#0052cc',
+                borderRadius: 4
+              }]
+            },
+            options: {
+              indexAxis: 'y',
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                y: { ticks: { font: { size: 10, weight: '600' } }, grid: { display: false } }
+              }
+            }
+          });
+        } else {
+          if (heading) heading.innerHTML = '<i data-lucide="trending-up" class="w-4 h-4 text-brand-blue"></i> Tren Siswa per Tahun Ajaran';
+          const chartLabels = [];
+          const chartDataSiswa = [];
+
+          taKeys.forEach(taYear => {
+            chartLabels.push(taYear);
+            if (role === 'SEKOLAH') {
+              const schoolTA = db[taYear].find(s => s.npsn === npsn);
+              chartDataSiswa.push(schoolTA ? getSchoolMetrics(schoolTA).totalSiswa : 0);
+            } else {
+              let sum = 0;
+              (db[taYear] || []).forEach(s => {
+                if (s.npsn !== 'PUSAT' && s.npsn !== '-') sum += getSchoolMetrics(s).totalSiswa;
+              });
+              chartDataSiswa.push(sum);
+            }
+          });
+
+          chartSiswaInstance = new Chart(ctx1, {
+            type: taKeys.length > 1 ? 'line' : 'bar',
+            data: {
+              labels: chartLabels,
+              datasets: [{
+                label: 'Jumlah Siswa',
+                data: chartDataSiswa,
+                backgroundColor: 'rgba(0, 82, 204, 0.15)',
+                borderColor: '#0052cc',
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.3,
+                borderRadius: 6
+              }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+          });
+        }
+      }
+
+      const ctx2 = document.getElementById('chartSDM');
+      if (ctx2) {
+        if (chartSdmInstance) chartSdmInstance.destroy();
+        const dataGuru = [stats.totalGTY, stats.totalCGTY, stats.totalDPK, stats.totalGPW];
+        const totalSemuaGuru = dataGuru.reduce((acc, val) => acc + val, 0);
+        const hitungPersen = (val) => totalSemuaGuru > 0 ? ((val / totalSemuaGuru) * 100).toFixed(1) : '0.0';
+
+        chartSdmInstance = new Chart(ctx2, {
+          type: 'doughnut',
+          data: {
+            labels: [
+              `GTY (${hitungPersen(stats.totalGTY)}%)`,
+              `CGTY (${hitungPersen(stats.totalCGTY)}%)`,
+              `DPK (${hitungPersen(stats.totalDPK)}%)`,
+              `GPW (${hitungPersen(stats.totalGPW)}%)`
+            ],
+            datasets: [{
+              data: dataGuru,
+              backgroundColor: ['#0052cc', '#10b981', '#ffab00', '#8b5cf6'],
+              borderWidth: 2,
+              borderColor: '#ffffff'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11, weight: 'bold' } } },
+              tooltip: {
+                callbacks: {
+                  title: (ctx) => ['GTY', 'CGTY', 'DPK', 'GPW'][ctx[0].dataIndex],
+                  label: (ctx) => ` Jumlah: ${formatAngka(ctx.raw || 0)} Guru (${hitungPersen(ctx.raw || 0)}%)`
+                }
+              }
+            }
+          }
+        });
+      }
       lucide.createIcons();
     }
 
@@ -2262,7 +2498,7 @@ sortedDopLainnya.forEach(item => {
         });
       }
 
-      return '<div class="space-y-6">' + alertBannerHtml + '<div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between"><div><h3 class="font-bold text-slate-800 text-base">Kelengkapan Dokumen Wajib & Operasional Sekolah</h3><p class="text-xs text-slate-500">Daftar 9 Berkas Laporan Wajib yang harus diunggah oleh pihak sekolah.</p></div></div>' + itemsHtml + '</div>';
+      return '<div class="space-y-6">' + alertBannerHtml + '<div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between"><div><h3 class="font-bold text-slate-800 text-base">Kelengkapan Dokumen Wajib & Operasional Sekolah</h3><p class="text-xs text-slate-500">Daftar 10 Berkas Laporan Wajib yang harus diunggah oleh pihak sekolah.</p></div></div>' + itemsHtml + '</div>';
     }
 
     function uploadDocFile(npsn, docKey, inputElem) {
@@ -2348,207 +2584,338 @@ sortedDopLainnya.forEach(item => {
 
     function renderAnalisisModule(list, stats) {
       let totalValidDocs = 0;
-      // Ubah pengali jadi 13 (10 Dokumen Laporan + 3 Dokumen Legalitas)
-      let totalDocSlots = TOTAL_SMP_ANGKASA * 13; 
-      
-      let countA = 0;
-      let countB = 0;
-      let countC = 0;
-      let countTT = 0;
-      let countBelum = 0;
+      const totalDocSlots = TOTAL_SMP_ANGKASA * 13;
+
+      let countA = 0, countB = 0, countC = 0, countTT = 0, countBelum = 0;
+      let sumDopSetahun = 0, sumDopTahunan = 0, sumDSP = 0, sumRPSS = 0;
+      let totSpmbP = 0, totSpmbD = 0, totSpmbDU = 0;
+
+      const overCapacitySchools = [];
+      const underCapacitySchools = [];
+      const schoolAnalytics = [];
+
+      // Hitung bottleneck 13 dokumen di seluruh sekolah terdaftar
+      const docIssueCounts = {};
+      docsConfig.forEach(d => { docIssueCounts[d.label] = 0; });
+      docIssueCounts['Sertifikat Akreditasi'] = 0;
+      docIssueCounts['SK Pendirian Sekolah'] = 0;
+      docIssueCounts['SK Izin Operasional'] = 0;
 
       list.forEach(s => {
-        // Hitung dokumen valid dari modul Dokumen & Laporan
-        if (s.dokumenLaporan) {
-          Object.values(s.dokumenLaporan).forEach(d => {
-            if (d.status === 'Valid') totalValidDocs++;
-          });
-        }
-        
-        // TAMBAHAN: Hitung dokumen valid dari modul Identitas & Legalitas
-        if (s.legalitas) {
-          if (s.legalitas.statusAkreditasi === 'Valid') totalValidDocs++;
-          if (s.legalitas.statusSKPendirian === 'Valid') totalValidDocs++;
-          if (s.legalitas.statusSKIzin === 'Valid') totalValidDocs++;
-        }
-        
-        // Hitung status akreditasi
+        const m = getSchoolMetrics(s);
+        totalValidDocs += m.validDocsCount;
+
+        sumDopSetahun += m.totalDopSetahun;
+        sumDopTahunan += m.totalDopTahunanRutin;
+        sumDSP += m.totalDSP;
+        sumRPSS += m.totalRPSS;
+
+        totSpmbP += m.spmbP;
+        totSpmbD += m.spmbD;
+        totSpmbDU += m.spmbDU;
+
         if (s.akreditasi === 'A') countA++;
         else if (s.akreditasi === 'B') countB++;
         else if (s.akreditasi === 'C') countC++;
         else if (s.akreditasi === 'TT' || s.akreditasi === 'D') countTT++;
         else countBelum++;
+
+        if (m.totalRombel > 0) {
+          if (m.avgRombel > 32) overCapacitySchools.push({ nama: s.nama, avg: m.avgRombel.toFixed(1), rombel: m.totalRombel });
+          else if (m.avgRombel < 20) underCapacitySchools.push({ nama: s.nama, avg: m.avgRombel.toFixed(1), rombel: m.totalRombel });
+        }
+
+        // Cek dokumen yang belum valid
+        if (s.legalitas?.statusAkreditasi !== 'Valid') docIssueCounts['Sertifikat Akreditasi']++;
+        if (s.legalitas?.statusSKPendirian !== 'Valid') docIssueCounts['SK Pendirian Sekolah']++;
+        if (s.legalitas?.statusSKIzin !== 'Valid') docIssueCounts['SK Izin Operasional']++;
+        docsConfig.forEach(d => {
+          if (s.dokumenLaporan?.[d.key]?.status !== 'Valid') docIssueCounts[d.label]++;
+        });
+
+        schoolAnalytics.push({
+          nama: s.nama,
+          unitRevenue: m.unitRevenue,
+          totalSiswa: m.totalSiswa,
+          gpwPct: m.gpwPct,
+          gpw: m.gpw,
+          totalGuru: m.totalGuru,
+          rasioTendikSiswa: m.rasioTendikSiswa,
+          validDocsCount: m.validDocsCount
+        });
       });
-      
-      // Hitung selisih sekolah yang belum mendaftar sama sekali dari total kuota 15 SMP Angkasa
+
       const unregisteredSchools = Math.max(0, TOTAL_SMP_ANGKASA - list.length);
-      countBelum += unregisteredSchools; 
+      countBelum += unregisteredSchools;
 
       const complianceRate = totalDocSlots > 0 ? Math.round((totalValidDocs / totalDocSlots) * 100) : 0;
-      let avgSiswaPerRombel = stats.totalRombel ? (stats.totalSiswa / stats.totalRombel).toFixed(1) : 0;
+      const avgSiswaPerRombel = stats.totalRombel ? (stats.totalSiswa / stats.totalRombel).toFixed(1) : 0;
+      const nasionalUnitRevenue = stats.totalSiswa > 0 ? Math.round(stats.grandTotalPenerimaanThn / stats.totalSiswa) : 0;
+      const nasionalSpmbConv = totSpmbP > 0 ? ((totSpmbDU / totSpmbP) * 100).toFixed(1) : '0.0';
+
+      // Top & Bottom Unit Revenue (hanya sekolah yang sudah mengisi keuangan > 0)
+      const validRevSchools = schoolAnalytics.filter(x => x.unitRevenue > 0).sort((a, b) => b.unitRevenue - a.unitRevenue);
+      const topRev = validRevSchools.slice(0, 3);
+      const lowRev = [...validRevSchools].reverse().slice(0, 3);
+
+      // Top 3 Ketergantungan GPW
+      const topGpwSchools = [...schoolAnalytics].filter(x => x.gpw > 0).sort((a, b) => b.gpwPct - a.gpwPct).slice(0, 3);
+
+      // Top 3 Bottleneck Dokumen
+      const topBottleneckDocs = Object.entries(docIssueCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3);
+
+      // Proporsi Sumber Kas Nasional
+      const totalAllKas = sumDopSetahun + sumDopTahunan + sumDSP + sumRPSS;
+      const pctKas = (val) => totalAllKas > 0 ? ((val / totalAllKas) * 100).toFixed(1) : '0.0';
 
       function getMinMax(arr, key, isRupiah = true) {
-  if (!arr || arr.length === 0) return { min: '-', max: '-' };
-
-  // 1. Pisahkan sekolah yang punya nominal/jumlah (> 0) dan yang 0
-  const validArr = arr.filter(item => (Number(item[key]) || 0) > 0);
-  const zeroCount = arr.length - validArr.length;
-
-  // Jika semua sekolah bernilai 0
-  if (validArr.length === 0) {
-    return {
-      min: '<span class="text-slate-400 italic">Tidak ada tagihan / data</span>',
-      max: '<span class="text-slate-400 italic">Tidak ada tagihan / data</span>'
-    };
-  }
-
-  // 2. Urutkan hanya sekolah yang nilainya > 0
-  const sorted = [...validArr].sort((a, b) => a[key] - b[key]);
-  const minVal = sorted[0][key];
-  const maxVal = sorted[sorted.length - 1][key];
-
-  // 3. Tangani jika ada lebih dari 1 sekolah dengan nilai tertinggi/terendah yang sama
-  const lowestSchools = sorted.filter(item => item[key] === minVal).map(item => item.nama).join(', ');
-  const highestSchools = sorted.filter(item => item[key] === maxVal).map(item => item.nama).join(', ');
-
-  const fmtMin = isRupiah ? formatRupiah(minVal) : formatAngka(minVal);
-  const fmtMax = isRupiah ? formatRupiah(maxVal) : formatAngka(maxVal);
-
-  // 4. Tambahkan info tambahan jika ada sekolah yang bernilai 0
-  const zeroLabel = isRupiah ? 'Rp 0 / tidak berlaku' : '0 / belum mengisi';
-  const zeroNote = zeroCount > 0
-    ? `<span class="block text-[9px] text-slate-400 font-normal mt-0.5">(${zeroCount} sekolah ${zeroLabel})</span>`
-    : '';
-
-  return {
-    min: `${lowestSchools} (${fmtMin})${zeroNote}`,
-    max: `${highestSchools} (${fmtMax})`
-  };
-}
+        if (!arr || arr.length === 0) return { min: '-', max: '-' };
+        const validArr = arr.filter(item => (Number(item[key]) || 0) > 0);
+        const zeroCount = arr.length - validArr.length;
+        if (validArr.length === 0) {
+          return {
+            min: '<span class="text-slate-400 italic">Tidak ada data</span>',
+            max: '<span class="text-slate-400 italic">Tidak ada data</span>'
+          };
+        }
+        const sorted = [...validArr].sort((a, b) => a[key] - b[key]);
+        const minVal = sorted[0][key];
+        const maxVal = sorted[sorted.length - 1][key];
+        const lowestSchools = sorted.filter(item => item[key] === minVal).map(item => item.nama).join(', ');
+        const highestSchools = sorted.filter(item => item[key] === maxVal).map(item => item.nama).join(', ');
+        const fmtMin = isRupiah ? formatRupiah(minVal) : formatAngka(minVal);
+        const fmtMax = isRupiah ? formatRupiah(maxVal) : formatAngka(maxVal);
+        const zeroNote = zeroCount > 0 ? `<span class="block text-[9px] text-slate-400 font-normal mt-0.5">(${zeroCount} sekolah Rp 0 / belum mengisi)</span>` : '';
+        return { min: `${lowestSchools} (${fmtMin})${zeroNote}`, max: `${highestSchools} (${fmtMax})` };
+      }
 
       const an = stats.analysisList || [];
-
-      // Helper RPSS, Pendidik, Tendik (Tetap Gelondongan)
       const compRpss = getMinMax(an, 'rpss', true);
       const compPendidik = getMinMax(an, 'pendidik', false);
       const compTendik = getMinMax(an, 'tendik', false);
-
-      // Helper DOP Bulanan
-      const compDU7 = getMinMax(an, 'dopUmum7', true);
-      const compDU8 = getMinMax(an, 'dopUmum8', true);
-      const compDU9 = getMinMax(an, 'dopUmum9', true);
-      const compDT7 = getMinMax(an, 'dopTniau7', true);
-      const compDT8 = getMinMax(an, 'dopTniau8', true);
-      const compDT9 = getMinMax(an, 'dopTniau9', true);
-
-      // Helper DOP Tahunan
-      const compDUT7 = getMinMax(an, 'dopUmumThn7', true);
-      const compDUT8 = getMinMax(an, 'dopUmumThn8', true);
-      const compDUT9 = getMinMax(an, 'dopUmumThn9', true);
-      const compDTT7 = getMinMax(an, 'dopTniauThn7', true);
-      const compDTT8 = getMinMax(an, 'dopTniauThn8', true);
-      const compDTT9 = getMinMax(an, 'dopTniauThn9', true);
-
-      // Helper DSP SPMB
-      const compDsp1 = getMinMax(an, 'dspGel1', true);
-      const compDsp2 = getMinMax(an, 'dspGel2', true);
-      const compDsp3 = getMinMax(an, 'dspGel3', true);
-
+      const compDU7 = getMinMax(an, 'dopUmum7', true), compDU8 = getMinMax(an, 'dopUmum8', true), compDU9 = getMinMax(an, 'dopUmum9', true);
+      const compDT7 = getMinMax(an, 'dopTniau7', true), compDT8 = getMinMax(an, 'dopTniau8', true), compDT9 = getMinMax(an, 'dopTniau9', true);
+      const compDUT7 = getMinMax(an, 'dopUmumThn7', true), compDUT8 = getMinMax(an, 'dopUmumThn8', true), compDUT9 = getMinMax(an, 'dopUmumThn9', true);
+      const compDTT7 = getMinMax(an, 'dopTniauThn7', true), compDTT8 = getMinMax(an, 'dopTniauThn8', true), compDTT9 = getMinMax(an, 'dopTniauThn9', true);
+      const compDsp1 = getMinMax(an, 'dspGel1', true), compDsp2 = getMinMax(an, 'dspGel2', true), compDsp3 = getMinMax(an, 'dspGel3', true);
       const getPct = (count) => TOTAL_SMP_ANGKASA > 0 ? ((count / TOTAL_SMP_ANGKASA) * 100).toFixed(1) + '%' : '0%';
 
-      const akreditasiPanel = `
-        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
-          <div class="flex items-center justify-between border-b pb-2">
-            <h4 class="font-bold text-slate-800 text-xs flex items-center gap-2">
-              <i data-lucide="award" class="w-4 h-4 text-brand-blue"></i> PROFIL AKREDITASI SEKOLAH GLOBAL
-            </h4>
-            <span class="text-[10px] font-semibold bg-slate-100 text-slate-500 px-2 py-1 rounded-lg border border-slate-200">Basis: 15 SMP Angkasa</span>
-          </div>
-          <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
-            <div class="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-emerald-700 mb-1">A (Unggul)</span><div class="text-xl font-black text-emerald-800">${formatAngka(countA)}</div><div class="text-[10px] font-semibold text-emerald-600 mt-0.5">${getPct(countA)}</div></div>
-            <div class="bg-blue-50/50 border border-blue-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-brand-blue mb-1">B (Baik)</span><div class="text-xl font-black text-blue-800">${formatAngka(countB)}</div><div class="text-[10px] font-semibold text-blue-600 mt-0.5">${getPct(countB)}</div></div>
-            <div class="bg-amber-50/50 border border-amber-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-amber-700 mb-1">C (Cukup Baik)</span><div class="text-xl font-black text-amber-800">${formatAngka(countC)}</div><div class="text-[10px] font-semibold text-amber-600 mt-0.5">${getPct(countC)}</div></div>
-            <div class="bg-rose-50/50 border border-rose-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-rose-700 mb-1">Tidak Terakreditasi</span><div class="text-xl font-black text-rose-800">${formatAngka(countTT)}</div><div class="text-[10px] font-semibold text-rose-600 mt-0.5">${getPct(countTT)}</div></div>
-            <div class="bg-slate-50/50 border border-slate-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-slate-700 mb-1">Belum Mengisi</span><div class="text-xl font-black text-slate-800">${formatAngka(countBelum)}</div><div class="text-[10px] font-semibold text-slate-500 mt-0.5">${getPct(countBelum)}</div></div>
+      return `
+        <div class="space-y-6">
+          <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-6">
+            <div class="flex items-center justify-between border-b pb-3.5">
+              <div>
+                <h3 class="font-bold text-slate-800 text-base flex items-center gap-2"><i data-lucide="sparkles" class="w-5 h-5 text-brand-orange"></i> Analisis & Insight Eksekutif</h3>
+                <p class="text-xs text-slate-500">Indikator strategis kapasitas rombel, unit revenue, rasio SDM, funnel SPMB, dan kepatuhan dokumen.</p>
+              </div>
+              <span class="text-xs font-bold bg-amber-100 text-amber-900 px-3.5 py-1.5 rounded-full border border-amber-200">Executive View</span>
+            </div>
+
+            <!-- 4 KPI UTAMA -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+              <div class="bg-blue-50/70 border border-blue-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Total Proyeksi Kas / Thn</span>
+                <h4 class="text-lg font-black text-brand-blue">${formatRupiah(stats.grandTotalPenerimaanThn)}</h4>
+                <span class="text-[10px] font-semibold text-blue-700 block">Rata-rata: ${formatRupiah(nasionalUnitRevenue)} / siswa</span>
+              </div>
+              <div class="bg-emerald-50/70 border border-emerald-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Kepatuhan 13 Berkas Wajib</span>
+                <h4 class="text-lg font-black text-emerald-700">${formatAngka(complianceRate)}% Valid</h4>
+                <span class="text-[10px] font-semibold text-emerald-700 block">${formatAngka(totalValidDocs)} dari ${formatAngka(totalDocSlots)} berkas</span>
+              </div>
+              <div class="bg-amber-50/70 border border-amber-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Rata-Rata Siswa / Rombel</span>
+                <h4 class="text-lg font-black text-amber-700">${avgSiswaPerRombel} Siswa</h4>
+                <span class="text-[10px] font-semibold text-amber-700 block">${overCapacitySchools.length} padat • ${underCapacitySchools.length} minim</span>
+              </div>
+              <div class="bg-rose-50/70 border border-rose-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Konversi Daftar Ulang SPMB</span>
+                <h4 class="text-lg font-black text-rose-700">${nasionalSpmbConv}%</h4>
+                <span class="text-[10px] font-semibold text-rose-700 block">${formatAngka(totSpmbDU)} DU dari ${formatAngka(totSpmbP)} pendaftar</span>
+              </div>
+            </div>
+
+            <!-- BARIS 1: DETEKSI KAPASITAS ROMBEL & BOTTLENECK DOKUMEN -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                <h4 class="font-bold text-slate-800 flex items-center gap-1.5 border-b pb-2"><i data-lucide="layers" class="w-4 h-4 text-brand-blue"></i> Deteksi Ketimpangan Kapasitas Rombel</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="bg-white p-3 rounded-xl border border-rose-200 space-y-1">
+                    <span class="font-bold text-rose-700 block text-[11px]">Kelas Padat (&gt; 32 Siswa/Rmbl)</span>
+                    ${overCapacitySchools.length === 0 ? '<p class="text-[11px] text-slate-400 italic">Tidak ada kelas overcapacity.</p>' : overCapacitySchools.map(x => `<div class="text-[11px] text-slate-700">• <strong>${x.nama}</strong> (${x.avg}/rmbl)</div>`).join('')}
+                  </div>
+                  <div class="bg-white p-3 rounded-xl border border-amber-200 space-y-1">
+                    <span class="font-bold text-amber-700 block text-[11px]">Kelas Minim (&lt; 20 Siswa/Rmbl)</span>
+                    ${underCapacitySchools.length === 0 ? '<p class="text-[11px] text-slate-400 italic">Tidak ada kelas under-capacity.</p>' : underCapacitySchools.map(x => `<div class="text-[11px] text-slate-700">• <strong>${x.nama}</strong> (${x.avg}/rmbl)</div>`).join('')}
+                  </div>
+                </div>
+              </div>
+
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                <h4 class="font-bold text-slate-800 flex items-center gap-1.5 border-b pb-2"><i data-lucide="file-warning" class="w-4 h-4 text-rose-600"></i> Top 3 Dokumen Paling Banyak Belum Valid</h4>
+                <div class="space-y-2">
+                  ${topBottleneckDocs.map(([docName, count], i) => `
+                    <div class="bg-white p-2.5 rounded-xl border border-slate-200 flex items-center justify-between">
+                      <span class="font-semibold text-slate-700">${i + 1}. ${docName}</span>
+                      <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">${count} / ${list.length} Sekolah Belum Valid</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <!-- BARIS 2: ANALISIS UNIT REVENUE, PROPORSI KAS & KETERGANTUNGAN GPW -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="pie-chart" class="w-4 h-4 text-emerald-600"></i> Proporsi Sumber Kas Nasional</h4>
+                <div class="space-y-1.5 text-[11px]">
+                  <div class="flex justify-between"><span>DOP Bulanan (12 Bln):</span><strong>${formatRupiah(sumDopSetahun)} (${pctKas(sumDopSetahun)}%)</strong></div>
+                  <div class="flex justify-between"><span>DOP Tahunan Rutin:</span><strong>${formatRupiah(sumDopTahunan)} (${pctKas(sumDopTahunan)}%)</strong></div>
+                  <div class="flex justify-between"><span>Penerimaan DSP SPMB:</span><strong>${formatRupiah(sumDSP)} (${pctKas(sumDSP)}%)</strong></div>
+                  <div class="flex justify-between"><span>Sumber Dana RPSS:</span><strong>${formatRupiah(sumRPSS)} (${pctKas(sumRPSS)}%)</strong></div>
+                </div>
+              </div>
+
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="wallet" class="w-4 h-4 text-brand-blue"></i> Unit Revenue per Siswa / Thn</h4>
+                <div class="text-[11px] space-y-1">
+                  <span class="font-bold text-emerald-700 block">Tertinggi:</span>
+                  ${topRev.length === 0 ? '<span class="text-slate-400 italic">Belum ada data</span>' : topRev.map(x => `<div class="truncate">▲ ${x.nama}: <strong>${formatRupiah(x.unitRevenue)}</strong></div>`).join('')}
+                  <span class="font-bold text-rose-600 block pt-1">Terendah:</span>
+                  ${lowRev.length === 0 ? '<span class="text-slate-400 italic">Belum ada data</span>' : lowRev.map(x => `<div class="truncate">▼ ${x.nama}: <strong>${formatRupiah(x.unitRevenue)}</strong></div>`).join('')}
+                </div>
+              </div>
+
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="users-round" class="w-4 h-4 text-violet-600"></i> Ketergantungan Guru GPW Tertinggi</h4>
+                <div class="text-[11px] space-y-1.5">
+                  ${topGpwSchools.length === 0 ? '<p class="text-slate-400 italic">Belum ada data GPW.</p>' : topGpwSchools.map(x => `
+                    <div class="bg-white p-2 rounded-xl border border-slate-200 flex justify-between items-center">
+                      <span class="font-semibold text-slate-700 truncate pr-2">${x.nama}</span>
+                      <span class="font-bold text-violet-700 shrink-0">${x.gpw}/${x.totalGuru} (${x.gpwPct.toFixed(1)}%)</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <!-- BARIS 3: FUNNEL & TREN BULANAN SPMB -->
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+              <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                <h4 class="font-bold text-slate-800 text-xs flex items-center gap-1.5"><i data-lucide="trending-up" class="w-4 h-4 text-brand-orange"></i> Tren Bulanan & Funnel SPMB (Januari – Desember)</h4>
+                <div class="flex gap-3 text-[11px] font-bold">
+                  <span class="text-blue-700">Pendaftar: ${formatAngka(totSpmbP)}</span>
+                  <span class="text-amber-700">Diterima: ${formatAngka(totSpmbD)}</span>
+                  <span class="text-emerald-700">Daftar Ulang: ${formatAngka(totSpmbDU)}</span>
+                </div>
+              </div>
+              <div class="relative h-60 w-full bg-white p-3 rounded-xl border border-slate-200">
+                <canvas id="chartSpmbAnalisis"></canvas>
+              </div>
+            </div>
+
+            <!-- PROFIL AKREDITASI GLOBAL -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b pb-2">
+                <h4 class="font-bold text-slate-800 text-xs flex items-center gap-2"><i data-lucide="award" class="w-4 h-4 text-brand-blue"></i> PROFIL AKREDITASI SEKOLAH GLOBAL</h4>
+                <span class="text-[10px] font-semibold bg-slate-100 text-slate-500 px-2 py-1 rounded-lg border border-slate-200">Basis: 15 SMP Angkasa</span>
+              </div>
+              <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+                <div class="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-emerald-700 mb-1">A (Unggul)</span><div class="text-xl font-black text-emerald-800">${formatAngka(countA)}</div><div class="text-[10px] font-semibold text-emerald-600 mt-0.5">${getPct(countA)}</div></div>
+                <div class="bg-blue-50/50 border border-blue-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-brand-blue mb-1">B (Baik)</span><div class="text-xl font-black text-blue-800">${formatAngka(countB)}</div><div class="text-[10px] font-semibold text-blue-600 mt-0.5">${getPct(countB)}</div></div>
+                <div class="bg-amber-50/50 border border-amber-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-amber-700 mb-1">C (Cukup Baik)</span><div class="text-xl font-black text-amber-800">${formatAngka(countC)}</div><div class="text-[10px] font-semibold text-amber-600 mt-0.5">${getPct(countC)}</div></div>
+                <div class="bg-rose-50/50 border border-rose-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-rose-700 mb-1">Tidak Terakreditasi</span><div class="text-xl font-black text-rose-800">${formatAngka(countTT)}</div><div class="text-[10px] font-semibold text-rose-600 mt-0.5">${getPct(countTT)}</div></div>
+                <div class="bg-slate-50/50 border border-slate-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-slate-700 mb-1">Belum Mengisi</span><div class="text-xl font-black text-slate-800">${formatAngka(countBelum)}</div><div class="text-[10px] font-semibold text-slate-500 mt-0.5">${getPct(countBelum)}</div></div>
+              </div>
+            </div>
+
+            <!-- KOMPARASI TERTINGGI & TERENDAH PER KOMPONEN -->
+            <div class="border-t pt-4 space-y-3">
+              <h4 class="font-bold text-slate-800 text-xs uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="bar-chart-3" class="w-4 h-4 text-brand-blue"></i> Komparasi Tertinggi & Terendah per Komponen Sekolah</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Umum</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDU7.max}</div><div class="text-rose-600">▼ ${compDU7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDU8.max}</div><div class="text-rose-600">▼ ${compDU8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDU9.max}</div><div class="text-rose-600">▼ ${compDU9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Anak TNI-AU</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDT7.max}</div><div class="text-rose-600">▼ ${compDT7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDT8.max}</div><div class="text-rose-600">▼ ${compDT8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDT9.max}</div><div class="text-rose-600">▼ ${compDT9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Umum</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDUT7.max}</div><div class="text-rose-600">▼ ${compDUT7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDUT8.max}</div><div class="text-rose-600">▼ ${compDUT8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDUT9.max}</div><div class="text-rose-600">▼ ${compDUT9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Anak TNI-AU</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDTT7.max}</div><div class="text-rose-600">▼ ${compDTT7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDTT8.max}</div><div class="text-rose-600">▼ ${compDTT8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDTT9.max}</div><div class="text-rose-600">▼ ${compDTT9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Tarif DSP SPMB</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Gelombang I</strong><div class="text-emerald-700">▲ ${compDsp1.max}</div><div class="text-rose-600">▼ ${compDsp1.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Gelombang II</strong><div class="text-emerald-700">▲ ${compDsp2.max}</div><div class="text-rose-600">▼ ${compDsp2.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Gelombang III</strong><div class="text-emerald-700">▲ ${compDsp3.max}</div><div class="text-rose-600">▼ ${compDsp3.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Total Dana RPSS</span>
+                  <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compRpss.max}</div>
+                  <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compRpss.min}</div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Total Pendidik (Guru)</span>
+                  <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compPendidik.max}</div>
+                  <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compPendidik.min}</div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Total Tendik</span>
+                  <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compTendik.max}</div>
+                  <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compTendik.min}</div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       `;
+    }
 
-      const komparasiHtml = `
-        <div class="border-t pt-4 space-y-3">
-          <h4 class="font-bold text-slate-800 text-xs uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="trending-up" class="w-4 h-4 text-brand-blue"></i> Komparasi Tertinggi & Terendah per Komponen Sekolah</h4>
-          
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            
-            <!-- 1. DOP Bulanan Umum -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Umum</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDU7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDU7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDU8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDU8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDU9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDU9.min}</div></div>
-            </div>
+    function renderAnalisisCharts(list) {
+      const ctx = document.getElementById('chartSpmbAnalisis');
+      if (!ctx) return;
+      if (chartSpmbAnalisisInstance) chartSpmbAnalisisInstance.destroy();
 
-            <!-- 2. DOP Bulanan TNI-AU -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Anak TNI-AU</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDT7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDT7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDT8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDT8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDT9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDT9.min}</div></div>
-            </div>
+      const bulanKeys = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'ags', 'sep', 'okt', 'nov', 'des'];
+      const bulanLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
 
-            <!-- 3. DOP Tahunan Umum -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Umum</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDUT7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDUT7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDUT8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDUT8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDUT9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDUT9.min}</div></div>
-            </div>
+      const dataP = bulanKeys.map(k => list.reduce((acc, s) => acc + (s.spmb?.detail?.[k]?.p || 0), 0));
+      const dataD = bulanKeys.map(k => list.reduce((acc, s) => acc + (s.spmb?.detail?.[k]?.d || 0), 0));
+      const dataDU = bulanKeys.map(k => list.reduce((acc, s) => acc + (s.spmb?.detail?.[k]?.du || 0), 0));
 
-            <!-- 4. DOP Tahunan TNI-AU -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Anak TNI-AU</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDTT7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDTT7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDTT8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDTT8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDTT9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDTT9.min}</div></div>
-            </div>
-
-            <!-- 5. Tarif DSP SPMB -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">Tarif DSP SPMB</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Gelombang I</strong><div class="text-emerald-700 leading-tight">▲ ${compDsp1.max}</div><div class="text-rose-600 leading-tight">▼ ${compDsp1.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Gelombang II</strong><div class="text-emerald-700 leading-tight">▲ ${compDsp2.max}</div><div class="text-rose-600 leading-tight">▼ ${compDsp2.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Gelombang III</strong><div class="text-emerald-700 leading-tight">▲ ${compDsp3.max}</div><div class="text-rose-600 leading-tight">▼ ${compDsp3.min}</div></div>
-            </div>
-
-            <!-- 6. Sumber Dana RPSS -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-              <span class="font-bold text-slate-700 block border-b pb-1">Total Dana RPSS</span>
-              <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compRpss.max}</div>
-              <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compRpss.min}</div>
-            </div>
-
-            <!-- 7. Jumlah Pendidik -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-              <span class="font-bold text-slate-700 block border-b pb-1">Total Pendidik (Guru)</span>
-              <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compPendidik.max}</div>
-              <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compPendidik.min}</div>
-            </div>
-
-            <!-- 8. Jumlah Tendik -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-              <span class="font-bold text-slate-700 block border-b pb-1">Total Tendik</span>
-              <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compTendik.max}</div>
-              <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compTendik.min}</div>
-            </div>
-
-          </div>
-        </div>
-      `;
-
-      return '<div class="space-y-6"><div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-5"><div class="flex items-center justify-between border-b pb-3.5"><div><h3 class="font-bold text-slate-800 text-base flex items-center gap-2"><i data-lucide="sparkles" class="w-5 h-5 text-brand-orange"></i> Analisis & Insight Eksekutif</h3><p class="text-xs text-slate-500">Perbandingan komparatif otomatis antar sekolah di lingkungan Yasarini.</p></div><span class="text-xs font-bold bg-amber-100 text-amber-900 px-3.5 py-1.5 rounded-full border border-amber-200">Executive View</span></div><div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs"><div class="bg-blue-50/70 border border-blue-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Total Proyeksi Penerimaan/Thn</span><h4 class="text-lg font-black text-brand-blue">' + formatRupiah(stats.grandTotalPenerimaanThn) + '</h4></div><div class="bg-emerald-50/70 border border-emerald-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Kepatuhan Berkas Laporan</span><h4 class="text-lg font-black text-emerald-700">' + formatAngka(complianceRate) + '% Terverifikasi</h4></div><div class="bg-amber-50/70 border border-amber-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Rata-Rata Siswa / Rombel</span><h4 class="text-lg font-black text-amber-700">' + avgSiswaPerRombel + ' Siswa</h4></div><div class="bg-purple-50/70 border border-purple-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Total Sekolah Terdata</span><h4 class="text-lg font-black text-purple-700">' + formatAngka(stats.totalSekolah) + ' Sekolah</h4></div></div>' +
-      akreditasiPanel + 
-      komparasiHtml + 
-      '</div></div>';
+      chartSpmbAnalisisInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: bulanLabels,
+          datasets: [
+            { label: 'Pendaftar', data: dataP, borderColor: '#0052cc', backgroundColor: 'rgba(0,82,204,0.1)', tension: 0.3, borderWidth: 2 },
+            { label: 'Diterima', data: dataD, borderColor: '#ffab00', backgroundColor: 'rgba(255,171,0,0.1)', tension: 0.3, borderWidth: 2 },
+            { label: 'Daftar Ulang', data: dataDU, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.15)', fill: true, tension: 0.3, borderWidth: 2.5 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11, weight: 'bold' } } } },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
     }
     function renderValidasiModule(list) {
       let itemsHtml = '';
@@ -2641,22 +3008,193 @@ function updateSingleDocStatus(npsn, docKey, status) {
   }
     }
 
+    let activeDetailModalSchool = null;
+    let activeDetailModalTab = 'profil';
+
     function showDetailModal(npsn) {
       const taList = Object.keys(db).sort().reverse();
       const ta = document.getElementById('filterTA')?.value || taList[0];
       const s = db[ta].find(item => item.npsn === npsn);
+      if (!s) return;
 
-      if (s) {
-        document.getElementById('modalTitle').innerText = 'Rincian Isian Data Lengkap: ' + s.nama;
-        const totalS = (s.siswa.k7L + s.siswa.k7P) + (s.siswa.k8L + s.siswa.k8P) + (s.siswa.k9L + s.siswa.k9P);
-        const leg = s.legalitas || {};
+      activeDetailModalSchool = s;
+      activeDetailModalTab = 'profil';
 
-        // Ubah teks DPK PNS jadi DPK di bagian C. SDM Pendidik & Tendik
-        document.getElementById('modalBody').innerHTML = '<div class="space-y-3"><div class="bg-slate-50 p-3.5 rounded-xl border"><span class="font-bold text-brand-blue block mb-1">A. Identitas & Legalitas Sekolah</span><div>• Alamat: <strong>' + (s.alamatSekolah || '-') + '</strong></div><div>• Kepala Sekolah: <strong>' + (s.kepalaSekolah || '-') + '</strong></div><div>• Akreditasi: <strong>' + getAkreditasiText(s.akreditasi) + '</strong></div><div>• SK Pendirian: <strong>' + (leg.skPendirian || '-') + '</strong></div><div>• SK Izin Operasional: <strong>' + (leg.skIzin || '-') + '</strong></div></div><div class="bg-slate-50 p-3.5 rounded-xl border"><span class="font-bold text-brand-blue block mb-1">B. Siswa & Rombel</span><div>• Total Siswa: <strong>' + formatAngka(totalS) + ' Siswa</strong></div></div><div class="bg-slate-50 p-3.5 rounded-xl border"><span class="font-bold text-brand-blue block mb-1">C. SDM Pendidik & Tendik</span><div>• Guru Tetap Yayasan (GTY): <strong>' + formatAngka(s.pendidik.gty || 0) + '</strong> | DPK: <strong>' + formatAngka(s.pendidik.dpkPns || 0) + '</strong></div><div>• Tenaga Kependidikan (Tendik) DPK: <strong>' + formatAngka(s.tendik.dpkPns || 0) + '</strong></div></div></div>';
-
-        document.getElementById('detailModal').classList.remove('hidden');
-        lucide.createIcons();
+      // Perlebar modal secara dinamis agar muat 5 tab dengan nyaman
+      const modalCard = document.querySelector('#detailModal > div');
+      if (modalCard) {
+        modalCard.className = 'bg-white rounded-2xl shadow-2xl max-w-3xl w-full p-6 space-y-4 border border-slate-200 flex flex-col max-h-[90vh]';
       }
+      const modalBody = document.getElementById('modalBody');
+      if (modalBody) {
+        modalBody.className = 'text-xs space-y-4 overflow-y-auto flex-1 pr-1';
+      }
+
+      document.getElementById('modalTitle').innerHTML = `
+        <span class="block text-brand-blue font-black text-base">${s.nama}</span>
+        <span class="block text-[11px] font-medium text-slate-500 mt-0.5">NPSN: ${s.npsn} • Lanud ${s.cabang} • Tahun Ajaran ${ta}</span>
+      `;
+
+      renderDetailModalContent();
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function switchDetailModalTab(tabKey) {
+      activeDetailModalTab = tabKey;
+      renderDetailModalContent();
+    }
+
+    function renderDetailModalContent() {
+      const s = activeDetailModalSchool;
+      if (!s) return;
+
+      const m = getSchoolMetrics(s);
+      const leg = s.legalitas || {};
+      const keu = s.keuangan || {};
+
+      const tabs = [
+        { id: 'profil', label: 'Profil & Legalitas' },
+        { id: 'siswa', label: 'Siswa & Rombel' },
+        { id: 'sdm', label: 'SDM Lengkap' },
+        { id: 'keuangan', label: 'Keuangan' },
+        { id: 'dokumen', label: `Berkas (${m.validDocsCount}/13)` }
+      ];
+
+      const tabNavHtml = `
+        <div class="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2.5 sticky top-0 bg-white z-10">
+          ${tabs.map(t => `
+            <button type="button" onclick="switchDetailModalTab('${t.id}')" class="px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${activeDetailModalTab === t.id ? 'bg-brand-blue text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+              ${t.label}
+            </button>
+          `).join('')}
+        </div>
+      `;
+
+      let bodyHtml = '';
+
+      if (activeDetailModalTab === 'profil') {
+        bodyHtml = `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div><span class="text-slate-400 block text-[10px]">Kepala Sekolah</span><strong class="text-slate-800">${s.kepalaSekolah || '-'}</strong></div>
+            <div><span class="text-slate-400 block text-[10px]">Akreditasi Sekolah</span><strong class="text-slate-800">${getAkreditasiText(s.akreditasi)} ${s.tahunAkreditasi ? `(${s.tahunAkreditasi})` : ''}</strong></div>
+            <div class="md:col-span-2"><span class="text-slate-400 block text-[10px]">Alamat Lengkap</span><strong class="text-slate-800">${s.alamatSekolah || '-'}</strong></div>
+          </div>
+          <div class="space-y-2">
+            <h5 class="font-bold text-slate-700">Status Legalitas & SK Resmi</h5>
+            <div class="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+              <div class="p-3 flex justify-between items-center">
+                <div><strong class="block text-slate-800">Sertifikat Akreditasi</strong><span class="text-[11px] text-slate-500">Tahun: ${s.tahunAkreditasi || '-'}</span></div>
+                ${renderStatusBadge(leg.statusAkreditasi || 'Belum Diisi')}
+              </div>
+              <div class="p-3 flex justify-between items-center">
+                <div><strong class="block text-slate-800">SK Pendirian: ${leg.skPendirian || '-'}</strong><span class="text-[11px] text-slate-500">Tanggal: ${formatDateDisplay(leg.tglSK)}</span></div>
+                ${renderStatusBadge(leg.statusSKPendirian || 'Belum Diisi')}
+              </div>
+              <div class="p-3 flex justify-between items-center">
+                <div><strong class="block text-slate-800">SK Izin Operasional: ${leg.skIzin || '-'}</strong><span class="text-[11px] text-slate-500">Tanggal: ${formatDateDisplay(leg.tglSKIzin)}</span></div>
+                ${renderStatusBadge(leg.statusSKIzin || 'Belum Diisi')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (activeDetailModalTab === 'siswa') {
+        bodyHtml = `
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-100 text-slate-700 font-bold border-b">
+                <tr><th class="p-2.5">Tingkat</th><th class="p-2.5 text-center">Laki-Laki</th><th class="p-2.5 text-center">Perempuan</th><th class="p-2.5 text-center">Total Siswa</th><th class="p-2.5 text-center">Rombel</th><th class="p-2.5 text-center">Rata-Rata</th></tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr><td class="p-2.5 font-bold">Kelas VII</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.k7L)}</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.k7P)}</td><td class="p-2.5 text-center font-bold">${formatAngka(m.k7)}</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.r7)}</td><td class="p-2.5 text-center">${s.siswa?.r7 ? (m.k7 / s.siswa.r7).toFixed(1) : 0}</td></tr>
+                <tr><td class="p-2.5 font-bold">Kelas VIII</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.k8L)}</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.k8P)}</td><td class="p-2.5 text-center font-bold">${formatAngka(m.k8)}</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.r8)}</td><td class="p-2.5 text-center">${s.siswa?.r8 ? (m.k8 / s.siswa.r8).toFixed(1) : 0}</td></tr>
+                <tr><td class="p-2.5 font-bold">Kelas IX</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.k9L)}</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.k9P)}</td><td class="p-2.5 text-center font-bold">${formatAngka(m.k9)}</td><td class="p-2.5 text-center">${formatAngka(s.siswa?.r9)}</td><td class="p-2.5 text-center">${s.siswa?.r9 ? (m.k9 / s.siswa.r9).toFixed(1) : 0}</td></tr>
+                <tr class="bg-blue-50/70 font-black text-brand-blue"><td class="p-2.5">TOTAL</td><td class="p-2.5 text-center">${formatAngka((s.siswa?.k7L||0)+(s.siswa?.k8L||0)+(s.siswa?.k9L||0))}</td><td class="p-2.5 text-center">${formatAngka((s.siswa?.k7P||0)+(s.siswa?.k8P||0)+(s.siswa?.k9P||0))}</td><td class="p-2.5 text-center">${formatAngka(m.totalSiswa)}</td><td class="p-2.5 text-center">${formatAngka(m.totalRombel)}</td><td class="p-2.5 text-center">${m.avgRombel.toFixed(1)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex justify-between items-center">
+            <span>Capaian SPMB (Daftar Ulang / Target): <strong>${formatAngka(m.spmbDU)} / ${formatAngka(m.spmbTarget)} Siswa (${m.spmbPct}%)</strong></span>
+            <span>Konversi Pendaftar: <strong>${m.spmbConversion}%</strong></span>
+          </div>
+        `;
+      } else if (activeDetailModalTab === 'sdm') {
+        bodyHtml = `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
+              <div class="flex justify-between items-center border-b pb-1.5">
+                <strong class="text-brand-blue">Pendidik (Guru): ${formatAngka(m.totalGuru)} Orang</strong>
+                <span class="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">Rasio 1 : ${m.rasioGuruSiswa}</span>
+              </div>
+              <div>Laki-Laki: <strong>${formatAngka(s.pendidik?.L)}</strong> • Perempuan: <strong>${formatAngka(s.pendidik?.P)}</strong></div>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <div class="bg-white p-2 rounded-lg border">GTY: <strong>${formatAngka(s.pendidik?.gty)}</strong></div>
+                <div class="bg-white p-2 rounded-lg border">CGTY: <strong>${formatAngka(s.pendidik?.cgty)}</strong></div>
+                <div class="bg-white p-2 rounded-lg border">DPK: <strong>${formatAngka(s.pendidik?.dpkPns)}</strong></div>
+                <div class="bg-white p-2 rounded-lg border">GPW: <strong>${formatAngka(m.gpw)} (${m.gpwPct.toFixed(1)}%)</strong></div>
+              </div>
+            </div>
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
+              <div class="flex justify-between items-center border-b pb-1.5">
+                <strong class="text-brand-blue">Tendik: ${formatAngka(m.totalTendik)} Orang</strong>
+                <span class="text-[10px] font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded">Rasio 1 : ${m.rasioTendikSiswa}</span>
+              </div>
+              <div>Laki-Laki: <strong>${formatAngka(s.tendik?.L)}</strong> • Perempuan: <strong>${formatAngka(s.tendik?.P)}</strong></div>
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                <div class="bg-white p-2 rounded-lg border">KTY: <strong>${formatAngka(s.tendik?.kty)}</strong></div>
+                <div class="bg-white p-2 rounded-lg border">CKTY: <strong>${formatAngka(s.tendik?.ckty)}</strong></div>
+                <div class="bg-white p-2 rounded-lg border">DPK: <strong>${formatAngka(s.tendik?.dpkPns)}</strong></div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (activeDetailModalTab === 'keuangan') {
+        bodyHtml = `
+          <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <div class="bg-slate-50 p-3 rounded-xl border"><span class="text-[10px] text-slate-500 block">DOP Bulanan (12 Bln)</span><strong class="text-slate-800 text-sm">${formatRupiah(m.totalDopSetahun)}</strong></div>
+            <div class="bg-slate-50 p-3 rounded-xl border"><span class="text-[10px] text-slate-500 block">DOP Tahunan Rutin</span><strong class="text-slate-800 text-sm">${formatRupiah(m.totalDopTahunanRutin)}</strong></div>
+            <div class="bg-slate-50 p-3 rounded-xl border"><span class="text-[10px] text-slate-500 block">Total DSP SPMB</span><strong class="text-slate-800 text-sm">${formatRupiah(m.totalDSP)}</strong></div>
+            <div class="bg-slate-50 p-3 rounded-xl border"><span class="text-[10px] text-slate-500 block">Total Sumber RPSS</span><strong class="text-slate-800 text-sm">${formatRupiah(m.totalRPSS)}</strong></div>
+            <div class="bg-blue-50 p-3 rounded-xl border border-blue-200"><span class="text-[10px] text-brand-blue font-bold block">Unit Revenue / Siswa</span><strong class="text-brand-blue text-sm">${formatRupiah(m.unitRevenue)}/thn</strong></div>
+            <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200"><span class="text-[10px] text-emerald-700 font-bold block">Grand Total Kas / Thn</span><strong class="text-emerald-800 text-sm">${formatRupiah(m.grandTotalKas)}</strong></div>
+          </div>
+          <div class="bg-white p-3.5 rounded-xl border border-slate-200 space-y-1 text-[11px]">
+            <strong class="block text-slate-700 border-b pb-1 mb-1">Tarif Satuan Utama:</strong>
+            <div>• DOP Bulanan Umum (VII / VIII / IX): <strong>${formatRupiah(keu.dopUmum7)}</strong> / <strong>${formatRupiah(keu.dopUmum8)}</strong> / <strong>${formatRupiah(keu.dopUmum9)}</strong></div>
+            <div>• DOP Bulanan TNI AU (VII / VIII / IX): <strong>${formatRupiah(keu.dopTniau7)}</strong> / <strong>${formatRupiah(keu.dopTniau8)}</strong> / <strong>${formatRupiah(keu.dopTniau9)}</strong></div>
+            <div>• Tarif DSP (Gel I / Gel II / Gel III): <strong>${formatRupiah(keu.dspGel1)}</strong> / <strong>${formatRupiah(keu.dspGel2)}</strong> / <strong>${formatRupiah(keu.dspGel3)}</strong></div>
+          </div>
+        `;
+      } else if (activeDetailModalTab === 'dokumen') {
+        const allItems = [
+          { label: 'Sertifikat Akreditasi', status: leg.statusAkreditasi || 'Belum Diisi', file: leg.fileAkreditasi, notes: leg.notesAkreditasi },
+          { label: 'SK Pendirian Sekolah', status: leg.statusSKPendirian || 'Belum Diisi', file: leg.fileSKPendirian, notes: leg.notesSKPendirian },
+          { label: 'SK Izin Operasional', status: leg.statusSKIzin || 'Belum Diisi', file: leg.fileSKIzin, notes: leg.notesSKIzin },
+          ...docsConfig.map(d => {
+            const docObj = s.dokumenLaporan?.[d.key] || { status: 'Belum Mengisi', fileName: '', notes: '' };
+            return { label: d.label, status: docObj.status, file: docObj.fileName, notes: docObj.notes };
+          })
+        ];
+
+        bodyHtml = `
+          <div class="border border-slate-200 rounded-xl divide-y divide-slate-100">
+            ${allItems.map((item, idx) => `
+              <div class="p-2.5 flex items-center justify-between gap-2 hover:bg-slate-50">
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-slate-800 truncate">${idx + 1}. ${item.label}</div>
+                  ${item.notes ? `<div class="text-[10px] text-rose-600 font-semibold">Catatan: "${item.notes}"</div>` : ''}
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  ${item.file ? `<button type="button" onclick="downloadDummyDoc('${item.file}')" class="text-[10px] font-bold text-brand-blue hover:underline">Buka File</button>` : ''}
+                  ${renderStatusBadge(item.status)}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      document.getElementById('modalBody').innerHTML = tabNavHtml + bodyHtml;
+      lucide.createIcons();
     }
 
     function renderLaporanModule(list) {
