@@ -1010,6 +1010,7 @@ function toggleMobileMenu() {
       let totalDOPBulan = 0;
       let totalDOPTahunRutin = 0;
       let totalDSPPenerimaan = 0;
+      let totalRPSSPenerimaan = 0;
 
       let analysisList = [];
 
@@ -1076,6 +1077,7 @@ function toggleMobileMenu() {
         totalDOPBulan += (dopUmumBlnTotal + dopTniBlnTotal + dopLainSubtotalBln);
         totalDOPTahunRutin += (dopThn + dopLainSubtotalThn);
         totalDSPPenerimaan += totalDSP;
+        totalRPSSPenerimaan += totalRPSS; // Tambahkan ini
 
         analysisList.push({
           nama: s.nama,
@@ -1104,7 +1106,7 @@ function toggleMobileMenu() {
         });
       });
 
-      const grandTotalPenerimaanThn = (totalDOPBulan * 12) + totalDOPTahunRutin + totalDSPPenerimaan;
+      const grandTotalPenerimaanThn = (totalDOPBulan * 12) + totalDOPTahunRutin + totalDSPPenerimaan + totalRPSSPenerimaan;
       const avgRombel = totalRombel > 0 ? (totalSiswa / totalRombel).toFixed(1) : 0;
       const spmbPct = totalTargetSpmb > 0 ? ((totalSpmbDU / totalTargetSpmb) * 100).toFixed(1) : 0;
 
@@ -2387,25 +2389,44 @@ sortedDopLainnya.forEach(item => {
         if (!school.keuangan) school.keuangan = {};
         let dopList = school.keuangan.dopLainnyaList || [];
 
-        // Tambahkan pengecekan i.tipe === 'Bulanan' agar siswa di DOP Tahunan tidak dihitung ganda
-        const totalAlokasiK7 = u7Input + t7Input + (dopList.filter(i => (i.kelas === '7' || i.kelas === 'Semua') && (!i.tipe || i.tipe === 'Bulanan')).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa)||0), 0));
-        const totalAlokasiK8 = u8Input + t8Input + (dopList.filter(i => (i.kelas === '8' || i.kelas === 'Semua') && (!i.tipe || i.tipe === 'Bulanan')).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa)||0), 0));
-        const totalAlokasiK9 = u9Input + t9Input + (dopList.filter(i => (i.kelas === '9' || i.kelas === 'Semua') && (!i.tipe || i.tipe === 'Bulanan')).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa)||0), 0));
+        const isBulanan = (i) => !i.tipe || i.tipe === 'Bulanan';
+        const dopK7 = dopList.filter(i => i.kelas === '7' && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
+        const dopK8 = dopList.filter(i => i.kelas === '8' && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
+        const dopK9 = dopList.filter(i => i.kelas === '9' && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
+        const dopSemua = dopList.filter(i => (i.kelas === 'Semua' || !i.kelas) && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
 
-        if (totalAlokasiK7 !== actualK7) {
-          const statusK7 = totalAlokasiK7 > actualK7 ? "MELEBIHI" : "KURANG DARI";
-          alert("VALIDASI JUMLAH SISWA KELAS VII GAGAL!\n\nTotal alokasi siswa Kelas VII adalah " + totalAlokasiK7 + " siswa, " + statusK7 + " jumlah siswa riil di modul Peserta Didik (" + actualK7 + " siswa).\n\nTotal alokasi pembayaran harus SAMA PERSIS.");
-          return;
-        }
-        if (totalAlokasiK8 !== actualK8) {
-          const statusK8 = totalAlokasiK8 > actualK8 ? "MELEBIHI" : "KURANG DARI";
-          alert("VALIDASI JUMLAH SISWA KELAS VIII GAGAL!\n\nTotal alokasi siswa Kelas VIII adalah " + totalAlokasiK8 + " siswa, " + statusK8 + " jumlah siswa riil di modul Peserta Didik (" + actualK8 + " siswa).\n\nTotal alokasi pembayaran harus SAMA PERSIS.");
-          return;
-        }
-        if (totalAlokasiK9 !== actualK9) {
-          const statusK9 = totalAlokasiK9 > actualK9 ? "MELEBIHI" : "KURANG DARI";
-          alert("VALIDASI JUMLAH SISWA KELAS IX GAGAL!\n\nTotal alokasi siswa Kelas IX adalah " + totalAlokasiK9 + " siswa, " + statusK9 + " jumlah siswa riil di modul Peserta Didik (" + actualK9 + " siswa).\n\nTotal alokasi pembayaran harus SAMA PERSIS.");
-          return;
+        const totalAlokasiK7 = u7Input + t7Input + dopK7;
+        const totalAlokasiK8 = u8Input + t8Input + dopK8;
+        const totalAlokasiK9 = u9Input + t9Input + dopK9;
+
+        if (dopSemua === 0) {
+          if (totalAlokasiK7 !== actualK7) {
+            const statusK7 = totalAlokasiK7 > actualK7 ? "MELEBIHI" : "KURANG DARI";
+            alert("VALIDASI JUMLAH SISWA KELAS VII GAGAL!\n\nTotal alokasi siswa Kelas VII adalah " + totalAlokasiK7 + " siswa, " + statusK7 + " jumlah siswa riil di modul Peserta Didik (" + actualK7 + " siswa).\n\nTotal alokasi pembayaran harus SAMA PERSIS.");
+            return;
+          }
+          if (totalAlokasiK8 !== actualK8) {
+            const statusK8 = totalAlokasiK8 > actualK8 ? "MELEBIHI" : "KURANG DARI";
+            alert("VALIDASI JUMLAH SISWA KELAS VIII GAGAL!\n\nTotal alokasi siswa Kelas VIII adalah " + totalAlokasiK8 + " siswa, " + statusK8 + " jumlah siswa riil di modul Peserta Didik (" + actualK8 + " siswa).\n\nTotal alokasi pembayaran harus SAMA PERSIS.");
+            return;
+          }
+          if (totalAlokasiK9 !== actualK9) {
+            const statusK9 = totalAlokasiK9 > actualK9 ? "MELEBIHI" : "KURANG DARI";
+            alert("VALIDASI JUMLAH SISWA KELAS IX GAGAL!\n\nTotal alokasi siswa Kelas IX adalah " + totalAlokasiK9 + " siswa, " + statusK9 + " jumlah siswa riil di modul Peserta Didik (" + actualK9 + " siswa).\n\nTotal alokasi pembayaran harus SAMA PERSIS.");
+            return;
+          }
+        } else {
+          if (totalAlokasiK7 > actualK7 || totalAlokasiK8 > actualK8 || totalAlokasiK9 > actualK9) {
+            alert("VALIDASI KAPASITAS KELAS GAGAL!\n\nAlokasi spesifik per tingkat kelas tidak boleh melebihi jumlah siswa riil masing-masing kelas.");
+            return;
+          }
+          const totalAlokasiGlobal = totalAlokasiK7 + totalAlokasiK8 + totalAlokasiK9 + dopSemua;
+          const totalActualGlobal = actualK7 + actualK8 + actualK9;
+          if (totalAlokasiGlobal !== totalActualGlobal) {
+            const statusGlobal = totalAlokasiGlobal > totalActualGlobal ? "MELEBIHI" : "KURANG DARI";
+            alert("VALIDASI TOTAL SISWA GLOBAL GAGAL!\n\nTotal seluruh alokasi DOP (" + totalAlokasiGlobal + " siswa) " + statusGlobal + " total siswa riil sekolah (" + totalActualGlobal + " siswa).\n\nTotal alokasi pembayaran harus SAMA PERSIS.");
+            return;
+          }
         }
 
         school.keuangan.siswaUmum7 = u7Input;
