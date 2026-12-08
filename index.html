@@ -1791,12 +1791,30 @@ function setDashboardChartMode(mode) {
       const file = inputElem.files[0];
 
       if (!file) return;
+if (file.size > 5 * 1024 * 1024) {
+  alert("Ukuran file terlalu besar! Maksimal 5 MB.");
+  inputElem.value = "";
+  return;
+}
 
-      if (file.size > 5 * 1024 * 1024) {
-        alert("Ukuran file terlalu besar! Maksimal 5 MB.");
-        inputElem.value = "";
-        return;
+// ... di dalam fetch(...).then(() => { ...
+setTimeout(() => {
+  fetch(GOOGLE_SHEET_WEB_APP_URL + "?action=getAllData")
+    .then(res => res.json())
+    .then(resData => {
+      if (resData && resData.status === "success" && resData.db) {
+        db = mergeCloudMetadata(resData.db);
+        localStorage.setItem('sidsa_db_v10', JSON.stringify(db));
       }
+      loadingOverlay.classList.add('hidden');
+      renderSidebar();
+      renderPage('dokumen_tambahan');
+    })
+    .catch(() => {
+      loadingOverlay.classList.add('hidden');
+      renderPage('dokumen_tambahan');
+    });
+}, 2500);
 
       const reader = new FileReader();
       reader.onload = function(e) {
@@ -2414,10 +2432,10 @@ sortedDopLainnya.forEach(item => {
         let dopList = school.keuangan.dopLainnyaList || [];
 
         const isBulanan = (i) => !i.tipe || i.tipe === 'Bulanan';
-        const dopK7 = dopList.filter(i => i.kelas === '7' && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
-        const dopK8 = dopList.filter(i => i.kelas === '8' && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
-        const dopK9 = dopList.filter(i => i.kelas === '9' && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
-        const dopSemua = dopList.filter(i => (i.kelas === 'Semua' || !i.kelas) && isBulanan).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
+const dopK7 = dopList.filter(i => i.kelas === '7' && isBulanan(i)).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
+const dopK8 = dopList.filter(i => i.kelas === '8' && isBulanan(i)).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
+const dopK9 = dopList.filter(i => i.kelas === '9' && isBulanan(i)).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
+const dopSemua = dopList.filter(i => (i.kelas === 'Semua' || !i.kelas) && isBulanan(i)).reduce((acc, curr) => acc + (parseInt(curr.jumlahSiswa) || 0), 0);
 
         const totalAlokasiK7 = u7Input + t7Input + dopK7;
         const totalAlokasiK8 = u8Input + t8Input + dopK8;
@@ -3449,24 +3467,24 @@ function renderSpmbModule(list) {
         school.spmb.target = inputTarget;
         
         let totP = 0, totD = 0, totDU = 0;
-        let invalidBulan = "";
-        const tempDetail = {};
+let invalidBulan = "";
+const tempDetail = {};
 
-        bulanArray.forEach(b => {
-          const p = parseInt(document.getElementById('spmb_p_' + b + '_' + npsn).value) || 0;
-          const d = parseInt(document.getElementById('spmb_d_' + b + '_' + npsn).value) || 0;
-          const du = parseInt(document.getElementById('spmb_du_' + b + '_' + npsn).value) || 0;
-          
-          if (d > p || du > d) {
-            invalidBulan = b.toUpperCase();
-          }
+bulanArray.forEach(b => {
+  const p = parseInt(document.getElementById('spmb_p_' + b + '_' + npsn).value) || 0;
+  const d = parseInt(document.getElementById('spmb_d_' + b + '_' + npsn).value) || 0;
+  const du = parseInt(document.getElementById('spmb_du_' + b + '_' + npsn).value) || 0;
 
-          tempDetail[b] = { p: p, d: d, du: du };
-          
-          totP += p;
-          totD += d;
-          totDU += du;
-        });
+  totP += p;
+  totD += d;
+  totDU += du;
+
+  if (!invalidBulan && (totD > totP || totDU > totD)) {
+    invalidBulan = b.toUpperCase();
+  }
+
+  tempDetail[b] = { p: p, d: d, du: du };
+});
 
         if (invalidBulan) {
           alert("VALIDASI FUNNEL SPMB GAGAL (Bulan " + invalidBulan + ")!\n\nPastikan jumlah Daftar Ulang tidak melebihi Diterima, dan Diterima tidak melebihi Pendaftar.");
