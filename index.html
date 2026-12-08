@@ -3481,29 +3481,35 @@ function renderSpmbModule(list) {
         
       } else if (activeTab === 'pendidik_tendik') {
         fileName = "Rekap_SDM_TA_" + ta.replace('-', '_');
-        // Tambahkan Guru GPW di header dan data baris:
         csv = "NPSN;Nama Sekolah;Lanud;Guru Laki;Guru Pr;Total Guru;GTY;CGTY;Guru DPK;Guru GPW;Tendik Laki;Tendik Pr;Total Tendik;KTY;CKTY;Tendik DPK\n";
         
         list.forEach(s => {
           const totalG = (s.pendidik.L + s.pendidik.P) || 0;
           const totalT = (s.tendik.L + s.tendik.P) || 0;
           
-          csv += `"${s.npsn}";"${s.nama}";"${s.cabang}";${s.pendidik.L};${s.pendidik.P};${totalG};${s.pendidik.gty || 0};${s.pendidik.cgty || 0};${s.pendidik.dpkPns || 0};${s.tendik.L};${s.tendik.P};${totalT};${s.tendik.kty || 0};${s.tendik.ckty || 0};${s.tendik.dpkPns || 0}\n`;
+          csv += `"${s.npsn}";"${s.nama}";"${s.cabang}";${s.pendidik.L};${s.pendidik.P};${totalG};${s.pendidik.gty || 0};${s.pendidik.cgty || 0};${s.pendidik.dpkPns || 0};${s.pendidik.gpw || 0};${s.tendik.L};${s.tendik.P};${totalT};${s.tendik.kty || 0};${s.tendik.ckty || 0};${s.tendik.dpkPns || 0}\n`;
         });
         
       } else if (activeTab === 'keuangan') {
         fileName = "Rekap_Keuangan_TA_" + ta.replace('-', '_');
-        csv = "NPSN;Nama Sekolah;Lanud;Total Siswa Umum;Total Siswa TNI;DOP Umum/Bulan;DOP TNI/Bulan;DSP Gel 1;DSP Gel 2;DSP Gel 3;RPSS Total\n";
+        csv = "NPSN;Nama Sekolah;Lanud;Total Siswa Umum;Total Siswa TNI;DOP Bulanan (12 Bln);DOP Tahunan Rutin;DSP Gel 1;DSP Gel 2;DSP Gel 3;Total DSP;RPSS Total;Grand Total Proyeksi Kas\n";
         
         list.forEach(s => {
           const keu = s.keuangan || {};
-          const sumUmum = (keu.siswaUmum7||0) + (keu.siswaUmum8||0) + (keu.siswaUmum9||0);
-          const sumTni = (keu.siswaTniau7||0) + (keu.siswaTniau8||0) + (keu.siswaTniau9||0);
-          const dopUmumBln = ((keu.siswaUmum7||0) * (keu.dopUmum7||0)) + ((keu.siswaUmum8||0) * (keu.dopUmum8||0)) + ((keu.siswaUmum9||0) * (keu.dopUmum9||0));
-          const dopTniBln = ((keu.siswaTniau7||0) * (keu.dopTniau7||0)) + ((keu.siswaTniau8||0) * (keu.dopTniau8||0)) + ((keu.siswaTniau9||0) * (keu.dopTniau9||0));
-          const totalRPSS = (keu.rpssSumber01||0) + (keu.rpssSumber02||0) + (keu.rpssSumber03||0);
+          const m = getSchoolMetrics(s);
+          const sumUmum = (keu.siswaUmum7 || 0) + (keu.siswaUmum8 || 0) + (keu.siswaUmum9 || 0);
+          const sumTni = (keu.siswaTniau7 || 0) + (keu.siswaTniau8 || 0) + (keu.siswaTniau9 || 0);
           
-          csv += `"${s.npsn}";"${s.nama}";"${s.cabang}";${sumUmum};${sumTni};${dopUmumBln};${dopTniBln};${(keu.dspGel1||0)*(keu.dspSiswa1||0)};${(keu.dspGel2||0)*(keu.dspSiswa2||0)};${(keu.dspGel3||0)*(keu.dspSiswa3||0)};${totalRPSS}\n`;
+          csv += `"${s.npsn}";"${s.nama}";"${s.cabang}";${sumUmum};${sumTni};${m.totalDopSetahun};${m.totalDopTahunanRutin};${(keu.dspGel1 || 0) * (keu.dspSiswa1 || 0)};${(keu.dspGel2 || 0) * (keu.dspSiswa2 || 0)};${(keu.dspGel3 || 0) * (keu.dspSiswa3 || 0)};${m.totalDSP};${m.totalRPSS};${m.grandTotalKas}\n`;
+        });
+
+      } else if (activeTab === 'spmb') {
+        fileName = "Rekap_SPMB_TA_" + ta.replace('-', '_');
+        csv = "NPSN;Nama Sekolah;Lanud;Lulusan Kls 9;Target SPMB;Total Pendaftar;Total Diterima;Total Daftar Ulang;Capaian Target (%);Konversi Daftar Ulang (%)\n";
+
+        list.forEach(s => {
+          const m = getSchoolMetrics(s);
+          csv += `"${s.npsn}";"${s.nama}";"${s.cabang}";${m.k9};${m.spmbTarget};${m.spmbP};${m.spmbD};${m.spmbDU};"${m.spmbPct}%";"${m.spmbConversion}%"\n`;
         });
         
       } else {
