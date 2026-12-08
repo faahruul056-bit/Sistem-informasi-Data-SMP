@@ -3481,8 +3481,8 @@ function renderSpmbModule(list) {
         
       } else if (activeTab === 'pendidik_tendik') {
         fileName = "Rekap_SDM_TA_" + ta.replace('-', '_');
-        // Header Excel diubah jadi Guru DPK & Tendik DPK
-        csv = "NPSN;Nama Sekolah;Lanud;Guru Laki;Guru Pr;Total Guru;GTY;CGTY;Guru DPK;Tendik Laki;Tendik Pr;Total Tendik;KTY;CKTY;Tendik DPK\n";
+        // Tambahkan Guru GPW di header dan data baris:
+        csv = "NPSN;Nama Sekolah;Lanud;Guru Laki;Guru Pr;Total Guru;GTY;CGTY;Guru DPK;Guru GPW;Tendik Laki;Tendik Pr;Total Tendik;KTY;CKTY;Tendik DPK\n";
         
         list.forEach(s => {
           const totalG = (s.pendidik.L + s.pendidik.P) || 0;
