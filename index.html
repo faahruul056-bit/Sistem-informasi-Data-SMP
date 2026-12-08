@@ -675,7 +675,7 @@ function toggleMobileMenu() {
       if (taList.length === 0) return { hasIdentitasRev: false, hasDokumenRev: false };
 
       const selectedTA = document.getElementById('filterTA')?.value || taList[0];
-      const school = db[taList[0]]?.find(s => s.npsn === npsn);
+      const school = db[selectedTA]?.find(s => s.npsn === npsn);
 
       if (!school) return { hasIdentitasRev: false, hasDokumenRev: false };
 
