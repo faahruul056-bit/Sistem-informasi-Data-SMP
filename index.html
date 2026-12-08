@@ -503,7 +503,8 @@ function getSchoolMetrics(s) {
       spmbDU += (b.du || 0);
     });
   }
-  const spmbPct = spmbTarget > 0 ? Math.min(Math.round((spmbDU / spmbTarget) * 100), 100) : 0;
+  // Di getSchoolMetrics(s):
+  const spmbPct = spmbTarget > 0 ? Math.round((spmbDU / spmbTarget) * 100) : 0;
   const spmbConversion = spmbP > 0 ? ((spmbDU / spmbP) * 100).toFixed(1) : '0.0';
 
   // Kelengkapan 13 Berkas
@@ -3344,8 +3345,10 @@ function renderSpmbModule(list) {
 
           // Kalkulasi Progress Bar
           const target = spmb.target || 0;
-          const pct = target > 0 ? Math.min(Math.round((totDaftarUlang / target) * 100), 100) : 0;
-          const sisaTarget = Math.max(0, target - totDaftarUlang);
+          // Di renderSpmbModule(list):
+          const pct = target > 0 ? Math.round((totDaftarUlang / target) * 100) : 0;
+          const barWidth = Math.min(pct, 100);
+          // Gunakan style="width: ${barWidth}%" pada div progress bar, dan ${pct}% pada teks capaian
 
           // Peringatan otomatis jika target belum diatur atau di bawah standar
           let warningHtml = '';
@@ -3424,19 +3427,32 @@ function renderSpmbModule(list) {
         school.spmb.target = inputTarget;
         
         let totP = 0, totD = 0, totDU = 0;
+        let invalidBulan = "";
+        const tempDetail = {};
 
         bulanArray.forEach(b => {
           const p = parseInt(document.getElementById('spmb_p_' + b + '_' + npsn).value) || 0;
           const d = parseInt(document.getElementById('spmb_d_' + b + '_' + npsn).value) || 0;
           const du = parseInt(document.getElementById('spmb_du_' + b + '_' + npsn).value) || 0;
           
-          if (!school.spmb.detail[b]) school.spmb.detail[b] = {};
-          school.spmb.detail[b] = { p: p, d: d, du: du };
+          if (d > p || du > d) {
+            invalidBulan = b.toUpperCase();
+          }
+
+          tempDetail[b] = { p: p, d: d, du: du };
           
           totP += p;
           totD += d;
           totDU += du;
         });
+
+        if (invalidBulan) {
+          alert("VALIDASI FUNNEL SPMB GAGAL (Bulan " + invalidBulan + ")!\n\nPastikan jumlah Daftar Ulang tidak melebihi Diterima, dan Diterima tidak melebihi Pendaftar.");
+          return;
+        }
+
+        if (!school.spmb.detail) school.spmb.detail = {};
+        Object.assign(school.spmb.detail, tempDetail);
 
         markSchoolDataUpdated(school, "Progres SPMB", "spmb", true);
         
