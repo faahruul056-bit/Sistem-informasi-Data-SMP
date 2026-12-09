@@ -453,6 +453,11 @@ function getSchoolMetrics(s) {
   const guruRasio = totalGuru - gpw;
   const rasioGuruSiswa = guruRasio > 0 ? (totalSiswa / guruRasio).toFixed(1) : '0';
   const gpwPct = totalGuru > 0 ? ((gpw / totalGuru) * 100) : 0;
+  const gpwPct = totalGuru > 0 ? ((gpw / totalGuru) * 100) : 0;
+  const dpk = s.pendidik?.dpkPns || 0;
+  const dpkPct = totalGuru > 0 ? ((dpk / totalGuru) * 100) : 0;
+
+  const totalTendik = (s.tendik?.L || 0) + (s.tendik?.P || 0);
 
   const totalTendik = (s.tendik?.L || 0) + (s.tendik?.P || 0);
   const rasioTendikSiswa = totalTendik > 0 ? (totalSiswa / totalTendik).toFixed(1) : '-';
@@ -528,7 +533,7 @@ function getSchoolMetrics(s) {
 
   return {
     k7, k8, k9, totalSiswa, totalRombel, avgRombel,
-    totalGuru, guruRasio, rasioGuruSiswa, gpw, gpwPct, totalTendik, rasioTendikSiswa,
+    totalGuru, guruRasio, rasioGuruSiswa, gpw, gpwPct, dpk, dpkPct, totalTendik, rasioTendikSiswa,
     totalDopSetahun, totalDopTahunanRutin, totalDSP, totalRPSS, grandTotalKas, unitRevenue,
     spmbTarget, spmbP, spmbD, spmbDU, spmbPct, spmbConversion,
     validDocsCount, revisiDocsCount, menungguDocsCount
@@ -2674,6 +2679,8 @@ sortedDopLainnya.forEach(item => {
           totalSiswa: m.totalSiswa,
           gpwPct: m.gpwPct,
           gpw: m.gpw,
+          dpkPct: m.dpkPct,
+          dpk: m.dpk,
           totalGuru: m.totalGuru,
           rasioTendikSiswa: m.rasioTendikSiswa,
           validDocsCount: m.validDocsCount
@@ -2695,6 +2702,9 @@ sortedDopLainnya.forEach(item => {
 
       // Top 3 Ketergantungan GPW
       const topGpwSchools = [...schoolAnalytics].filter(x => x.gpw > 0).sort((a, b) => b.gpwPct - a.gpwPct).slice(0, 3);
+
+      // Top 3 Ketergantungan DPK
+      const topDpkSchools = [...schoolAnalytics].filter(x => x.dpk > 0).sort((a, b) => b.dpkPct - a.dpkPct).slice(0, 3);
 
       // Top 3 Bottleneck Dokumen
       const topBottleneckDocs = Object.entries(docIssueCounts)
@@ -2779,7 +2789,7 @@ sortedDopLainnya.forEach(item => {
             </div>
 
             <!-- BARIS 2: ANALISIS UNIT REVENUE, PROPORSI KAS & KETERGANTUNGAN GPW -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
               <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
                 <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="pie-chart" class="w-4 h-4 text-emerald-600"></i> Proporsi Sumber Kas Nasional</h4>
                 <div class="space-y-1.5 text-[11px]">
@@ -2817,6 +2827,17 @@ sortedDopLainnya.forEach(item => {
                     <div class="bg-white p-2 rounded-xl border border-slate-200 flex justify-between items-center">
                       <span class="font-semibold text-slate-700 truncate pr-2">${x.nama}</span>
                       <span class="font-bold text-violet-700 shrink-0">${x.gpw}/${x.totalGuru} (${x.gpwPct.toFixed(1)}%)</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="users-round" class="w-4 h-4 text-amber-600"></i> Ketergantungan Guru DPK Tertinggi</h4>
+                <div class="text-[11px] space-y-1.5">
+                  ${topDpkSchools.length === 0 ? '<p class="text-slate-400 italic">Belum ada data DPK.</p>' : topDpkSchools.map(x => `
+                    <div class="bg-white p-2 rounded-xl border border-slate-200 flex justify-between items-center">
+                      <span class="font-semibold text-slate-700 truncate pr-2">${x.nama}</span>
+                      <span class="font-bold text-amber-700 shrink-0">${x.dpk}/${x.totalGuru} (${x.dpkPct.toFixed(1)}%)</span>
                     </div>
                   `).join('')}
                 </div>
