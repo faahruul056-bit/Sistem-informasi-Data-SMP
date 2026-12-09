@@ -427,6 +427,110 @@
     }
 
     let activeTab = 'dashboard';
+    // STATE GRAFIK & FILTER DASHBOARD
+let chartSiswaInstance = null;
+let chartSdmInstance = null;
+let chartSpmbAnalisisInstance = null;
+let dashboardChartMode = 'auto'; // 'auto' | 'per_sekolah' | 'multi_tahun'
+let dashFilterAkred = 'ALL';
+let dashFilterBerkas = 'ALL';
+let dashSortBy = 'siswa_desc';
+
+// HELPER METRIK LENGKAP PER SEKOLAH
+function getSchoolMetrics(s) {
+  const k7 = (s.siswa?.k7L || 0) + (s.siswa?.k7P || 0);
+  const k8 = (s.siswa?.k8L || 0) + (s.siswa?.k8P || 0);
+  const k9 = (s.siswa?.k9L || 0) + (s.siswa?.k9P || 0);
+  const totalSiswa = k7 + k8 + k9;
+  const totalRombel = (s.siswa?.r7 || 0) + (s.siswa?.r8 || 0) + (s.siswa?.r9 || 0);
+  const avgRombel = totalRombel > 0 ? (totalSiswa / totalRombel) : 0;
+
+  const totalGuru = (s.pendidik?.L || 0) + (s.pendidik?.P || 0);
+  const gpw = s.pendidik?.gpw || 0;
+  const guruRasio = totalGuru - gpw;
+  const rasioGuruSiswa = guruRasio > 0 ? (totalSiswa / guruRasio).toFixed(1) : '0';
+  const gpwPct = totalGuru > 0 ? ((gpw / totalGuru) * 100) : 0;
+
+  const totalTendik = (s.tendik?.L || 0) + (s.tendik?.P || 0);
+  const rasioTendikSiswa = totalTendik > 0 ? (totalSiswa / totalTendik).toFixed(1) : '-';
+
+  // Keuangan
+  const keu = s.keuangan || {};
+  const u7 = keu.siswaUmum7 ?? k7;
+  const u8 = keu.siswaUmum8 ?? k8;
+  const u9 = keu.siswaUmum9 ?? k9;
+  const t7 = keu.siswaTniau7 ?? 0;
+  const t8 = keu.siswaTniau8 ?? 0;
+  const t9 = keu.siswaTniau9 ?? 0;
+
+  const dopBlnDasar = (u7 * (keu.dopUmum7 || 0)) + (u8 * (keu.dopUmum8 || 0)) + (u9 * (keu.dopUmum9 || 0)) +
+                      (t7 * (keu.dopTniau7 || 0)) + (t8 * (keu.dopTniau8 || 0)) + (t9 * (keu.dopTniau9 || 0));
+  const dopThnDasar = (u7 * (keu.dopUmumThn7 || 0)) + (u8 * (keu.dopUmumThn8 || 0)) + (u9 * (keu.dopUmumThn9 || 0)) +
+                      (t7 * (keu.dopTniauThn7 || 0)) + (t8 * (keu.dopTniauThn8 || 0)) + (t9 * (keu.dopTniauThn9 || 0));
+
+  let dopLainBln = 0, dopLainThn = 0;
+  if (Array.isArray(keu.dopLainnyaList)) {
+    keu.dopLainnyaList.forEach(item => {
+      const sub = (parseFloat(item.nominal) || 0) * (parseInt(item.jumlahSiswa) || 0);
+      if ((item.tipe || 'Bulanan') === 'Bulanan') dopLainBln += sub;
+      else dopLainThn += sub;
+    });
+  }
+
+  const totalDopSetahun = (dopBlnDasar + dopLainBln) * 12;
+  const totalDopTahunanRutin = dopThnDasar + dopLainThn;
+
+  let dspLain = 0;
+  if (Array.isArray(keu.dspLainnyaList)) {
+    keu.dspLainnyaList.forEach(item => {
+      dspLain += (parseFloat(item.nominal) || 0) * (parseInt(item.jumlahSiswa) || 0);
+    });
+  }
+  const totalDSP = ((keu.dspGel1 || 0) * (keu.dspSiswa1 || 0)) +
+                   ((keu.dspGel2 || 0) * (keu.dspSiswa2 || 0)) +
+                   ((keu.dspGel3 || 0) * (keu.dspSiswa3 || 0)) + dspLain;
+  const totalRPSS = (keu.rpssSumber01 || 0) + (keu.rpssSumber02 || 0) + (keu.rpssSumber03 || 0);
+  const grandTotalKas = totalDopSetahun + totalDopTahunanRutin + totalDSP + totalRPSS;
+  const unitRevenue = totalSiswa > 0 ? Math.round(grandTotalKas / totalSiswa) : 0;
+
+  // SPMB
+  const spmbTarget = s.spmb?.target || 0;
+  let spmbP = 0, spmbD = 0, spmbDU = 0;
+  if (s.spmb?.detail) {
+    Object.values(s.spmb.detail).forEach(b => {
+      spmbP += (b.p || 0);
+      spmbD += (b.d || 0);
+      spmbDU += (b.du || 0);
+    });
+  }
+  const spmbPct = spmbTarget > 0 ? Math.min(Math.round((spmbDU / spmbTarget) * 100), 100) : 0;
+  const spmbConversion = spmbP > 0 ? ((spmbDU / spmbP) * 100).toFixed(1) : '0.0';
+
+  // Kelengkapan 13 Berkas
+  let validDocsCount = 0, revisiDocsCount = 0, menungguDocsCount = 0;
+  if (s.dokumenLaporan) {
+    Object.values(s.dokumenLaporan).forEach(d => {
+      if (d.status === 'Valid') validDocsCount++;
+      else if (d.status === 'Perlu Perbaikan') revisiDocsCount++;
+      else if (d.status === 'Menunggu Validasi') menungguDocsCount++;
+    });
+  }
+  if (s.legalitas) {
+    ['statusAkreditasi', 'statusSKPendirian', 'statusSKIzin'].forEach(k => {
+      if (s.legalitas[k] === 'Valid') validDocsCount++;
+      else if (s.legalitas[k] === 'Perlu Perbaikan') revisiDocsCount++;
+      else if (s.legalitas[k] === 'Menunggu Validasi') menungguDocsCount++;
+    });
+  }
+
+  return {
+    k7, k8, k9, totalSiswa, totalRombel, avgRombel,
+    totalGuru, guruRasio, rasioGuruSiswa, gpw, gpwPct, totalTendik, rasioTendikSiswa,
+    totalDopSetahun, totalDopTahunanRutin, totalDSP, totalRPSS, grandTotalKas, unitRevenue,
+    spmbTarget, spmbP, spmbD, spmbDU, spmbPct, spmbConversion,
+    validDocsCount, revisiDocsCount, menungguDocsCount
+  };
+}
     let db = JSON.parse(localStorage.getItem('sidsa_db_v10')) || {};
 function toggleMobileMenu() {
   const sidebar = document.getElementById('mobileSidebar');
