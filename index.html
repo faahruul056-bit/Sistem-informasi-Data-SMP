@@ -2748,30 +2748,7 @@ sortedDopLainnya.forEach(item => {
               <span class="text-xs font-bold bg-amber-100 text-amber-900 px-3.5 py-1.5 rounded-full border border-amber-200">Executive View</span>
             </div>
 
-            <!-- 4 KPI UTAMA -->
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
-              <div class="bg-blue-50/70 border border-blue-200 p-4 rounded-2xl space-y-1">
-                <span class="text-slate-500 font-semibold block">Total Proyeksi Kas / Thn</span>
-                <h4 class="text-lg font-black text-brand-blue">${formatRupiah(stats.grandTotalPenerimaanThn)}</h4>
-                <span class="text-[10px] font-semibold text-blue-700 block">Rata-rata: ${formatRupiah(nasionalUnitRevenue)} / siswa</span>
-              </div>
-              <div class="bg-emerald-50/70 border border-emerald-200 p-4 rounded-2xl space-y-1">
-                <span class="text-slate-500 font-semibold block">Kepatuhan 13 Berkas Wajib</span>
-                <h4 class="text-lg font-black text-emerald-700">${formatAngka(complianceRate)}% Valid</h4>
-                <span class="text-[10px] font-semibold text-emerald-700 block">${formatAngka(totalValidDocs)} dari ${formatAngka(totalDocSlots)} berkas</span>
-              </div>
-              <div class="bg-amber-50/70 border border-amber-200 p-4 rounded-2xl space-y-1">
-                <span class="text-slate-500 font-semibold block">Rata-Rata Siswa / Rombel</span>
-                <h4 class="text-lg font-black text-amber-700">${avgSiswaPerRombel} Siswa</h4>
-                <span class="text-[10px] font-semibold text-amber-700 block">${overCapacitySchools.length} padat • ${underCapacitySchools.length} minim</span>
-              </div>
-              <div class="bg-rose-50/70 border border-rose-200 p-4 rounded-2xl space-y-1">
-                <span class="text-slate-500 font-semibold block">Konversi Daftar Ulang SPMB</span>
-                <h4 class="text-lg font-black text-rose-700">${nasionalSpmbConv}%</h4>
-                <span class="text-[10px] font-semibold text-rose-700 block">${formatAngka(totSpmbDU)} DU dari ${formatAngka(totSpmbP)} pendaftar</span>
-              </div>
-            </div>
-
+            
             <!-- BARIS 1: DETEKSI KAPASITAS ROMBEL & BOTTLENECK DOKUMEN -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
               <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
