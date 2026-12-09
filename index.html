@@ -1480,8 +1480,6 @@ function toggleMobileMenu() {
         `;
 
         setTimeout(() => renderDashboardCharts(list, stats, role, npsn), 50);
-      }
-
       } else if (page === 'identitas') {
         container.innerHTML = renderIdentitasModule(list);
       } else if (page === 'peserta_didik') {
@@ -2023,7 +2021,7 @@ function setDashboardChartMode(mode) {
       const totalTendikStatus = kty + ckty + tDpkPns;
 
       if (totalGuruGender !== totalGuruStatus) {
-        alert("PERINGATAN VALIDASI GURU!\n\nJumlah Total Guru (Laki-Laki + Perempuan = " + formatAngka(totalGuruGender) + ") TIDAK SAMA dengan Total Rincian Kepegawaian (GTY + CGTY + DPK = " + formatAngka(totalGuruStatus) + ").");
+        alert("PERINGATAN VALIDASI GURU!\n\nJumlah Total Guru (Laki-Laki + Perempuan = " + formatAngka(totalGuruGender) + ") TIDAK SAMA dengan Total Rincian Kepegawaian (GTY + CGTY + DPK + GPW = " + formatAngka(totalGuruStatus) + ").");
         return;
       }
 
