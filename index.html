@@ -2499,7 +2499,7 @@ sortedDopLainnya.forEach(item => {
         });
       }
 
-      return '<div class="space-y-6">' + alertBannerHtml + '<div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between"><div><h3 class="font-bold text-slate-800 text-base">Kelengkapan Dokumen Wajib & Operasional Sekolah</h3><p class="text-xs text-slate-500">Daftar 9 Berkas Laporan Wajib yang harus diunggah oleh pihak sekolah.</p></div></div>' + itemsHtml + '</div>';
+      return '<div class="space-y-6">' + alertBannerHtml + '<div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between"><div><h3 class="font-bold text-slate-800 text-base">Kelengkapan Dokumen Wajib & Operasional Sekolah</h3><p class="text-xs text-slate-500">Daftar 10 Berkas Laporan Wajib yang harus diunggah oleh pihak sekolah.</p></div></div>' + itemsHtml + '</div>';
     }
 
     function uploadDocFile(npsn, docKey, inputElem) {
@@ -2585,208 +2585,340 @@ sortedDopLainnya.forEach(item => {
 
     function renderAnalisisModule(list, stats) {
       let totalValidDocs = 0;
-      // Ubah pengali jadi 13 (10 Dokumen Laporan + 3 Dokumen Legalitas)
-      let totalDocSlots = TOTAL_SMP_ANGKASA * 13; 
-      
-      let countA = 0;
-      let countB = 0;
-      let countC = 0;
-      let countTT = 0;
-      let countBelum = 0;
+      const totalDocSlots = TOTAL_SMP_ANGKASA * 13;
+
+      let countA = 0, countB = 0, countC = 0, countTT = 0, countBelum = 0;
+      let sumDopSetahun = 0, sumDopTahunan = 0, sumDSP = 0, sumRPSS = 0;
+      let totSpmbP = 0, totSpmbD = 0, totSpmbDU = 0;
+
+      const overCapacitySchools = [];
+      const underCapacitySchools = [];
+      const schoolAnalytics = [];
+
+      // Hitung bottleneck 13 dokumen di seluruh sekolah terdaftar
+      const docIssueCounts = {};
+      docsConfig.forEach(d => { docIssueCounts[d.label] = 0; });
+      docIssueCounts['Sertifikat Akreditasi'] = 0;
+      docIssueCounts['SK Pendirian Sekolah'] = 0;
+      docIssueCounts['SK Izin Operasional'] = 0;
 
       list.forEach(s => {
-        // Hitung dokumen valid dari modul Dokumen & Laporan
-        if (s.dokumenLaporan) {
-          Object.values(s.dokumenLaporan).forEach(d => {
-            if (d.status === 'Valid') totalValidDocs++;
-          });
-        }
-        
-        // TAMBAHAN: Hitung dokumen valid dari modul Identitas & Legalitas
-        if (s.legalitas) {
-          if (s.legalitas.statusAkreditasi === 'Valid') totalValidDocs++;
-          if (s.legalitas.statusSKPendirian === 'Valid') totalValidDocs++;
-          if (s.legalitas.statusSKIzin === 'Valid') totalValidDocs++;
-        }
-        
-        // Hitung status akreditasi
+        const m = getSchoolMetrics(s);
+        totalValidDocs += m.validDocsCount;
+
+        sumDopSetahun += m.totalDopSetahun;
+        sumDopTahunan += m.totalDopTahunanRutin;
+        sumDSP += m.totalDSP;
+        sumRPSS += m.totalRPSS;
+
+        totSpmbP += m.spmbP;
+        totSpmbD += m.spmbD;
+        totSpmbDU += m.spmbDU;
+
         if (s.akreditasi === 'A') countA++;
         else if (s.akreditasi === 'B') countB++;
         else if (s.akreditasi === 'C') countC++;
         else if (s.akreditasi === 'TT' || s.akreditasi === 'D') countTT++;
         else countBelum++;
+
+        if (m.totalRombel > 0) {
+          if (m.avgRombel > 32) overCapacitySchools.push({ nama: s.nama, avg: m.avgRombel.toFixed(1), rombel: m.totalRombel });
+          else if (m.avgRombel < 20) underCapacitySchools.push({ nama: s.nama, avg: m.avgRombel.toFixed(1), rombel: m.totalRombel });
+        }
+
+        // Cek dokumen yang belum valid
+        if (s.legalitas?.statusAkreditasi !== 'Valid') docIssueCounts['Sertifikat Akreditasi']++;
+        if (s.legalitas?.statusSKPendirian !== 'Valid') docIssueCounts['SK Pendirian Sekolah']++;
+        if (s.legalitas?.statusSKIzin !== 'Valid') docIssueCounts['SK Izin Operasional']++;
+        docsConfig.forEach(d => {
+          if (s.dokumenLaporan?.[d.key]?.status !== 'Valid') docIssueCounts[d.label]++;
+        });
+
+        schoolAnalytics.push({
+          nama: s.nama,
+          unitRevenue: m.unitRevenue,
+          totalSiswa: m.totalSiswa,
+          gpwPct: m.gpwPct,
+          gpw: m.gpw,
+          totalGuru: m.totalGuru,
+          rasioTendikSiswa: m.rasioTendikSiswa,
+          validDocsCount: m.validDocsCount
+        });
       });
-      
-      // Hitung selisih sekolah yang belum mendaftar sama sekali dari total kuota 15 SMP Angkasa
+
       const unregisteredSchools = Math.max(0, TOTAL_SMP_ANGKASA - list.length);
-      countBelum += unregisteredSchools; 
+      countBelum += unregisteredSchools;
 
       const complianceRate = totalDocSlots > 0 ? Math.round((totalValidDocs / totalDocSlots) * 100) : 0;
-      let avgSiswaPerRombel = stats.totalRombel ? (stats.totalSiswa / stats.totalRombel).toFixed(1) : 0;
+      const avgSiswaPerRombel = stats.totalRombel ? (stats.totalSiswa / stats.totalRombel).toFixed(1) : 0;
+      const nasionalUnitRevenue = stats.totalSiswa > 0 ? Math.round(stats.grandTotalPenerimaanThn / stats.totalSiswa) : 0;
+      const nasionalSpmbConv = totSpmbP > 0 ? ((totSpmbDU / totSpmbP) * 100).toFixed(1) : '0.0';
+
+      // Top & Bottom Unit Revenue (hanya sekolah yang sudah mengisi keuangan > 0)
+      const validRevSchools = schoolAnalytics.filter(x => x.unitRevenue > 0).sort((a, b) => b.unitRevenue - a.unitRevenue);
+      const topRev = validRevSchools.slice(0, 3);
+      const lowRev = [...validRevSchools].reverse().slice(0, 3);
+
+      // Top 3 Ketergantungan GPW
+      const topGpwSchools = [...schoolAnalytics].filter(x => x.gpw > 0).sort((a, b) => b.gpwPct - a.gpwPct).slice(0, 3);
+
+      // Top 3 Bottleneck Dokumen
+      const topBottleneckDocs = Object.entries(docIssueCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3);
+
+      // Proporsi Sumber Kas Nasional
+      const totalAllKas = sumDopSetahun + sumDopTahunan + sumDSP + sumRPSS;
+      const pctKas = (val) => totalAllKas > 0 ? ((val / totalAllKas) * 100).toFixed(1) : '0.0';
 
       function getMinMax(arr, key, isRupiah = true) {
-  if (!arr || arr.length === 0) return { min: '-', max: '-' };
-
-  // 1. Pisahkan sekolah yang punya nominal/jumlah (> 0) dan yang 0
-  const validArr = arr.filter(item => (Number(item[key]) || 0) > 0);
-  const zeroCount = arr.length - validArr.length;
-
-  // Jika semua sekolah bernilai 0
-  if (validArr.length === 0) {
-    return {
-      min: '<span class="text-slate-400 italic">Tidak ada tagihan / data</span>',
-      max: '<span class="text-slate-400 italic">Tidak ada tagihan / data</span>'
-    };
-  }
-
-  // 2. Urutkan hanya sekolah yang nilainya > 0
-  const sorted = [...validArr].sort((a, b) => a[key] - b[key]);
-  const minVal = sorted[0][key];
-  const maxVal = sorted[sorted.length - 1][key];
-
-  // 3. Tangani jika ada lebih dari 1 sekolah dengan nilai tertinggi/terendah yang sama
-  const lowestSchools = sorted.filter(item => item[key] === minVal).map(item => item.nama).join(', ');
-  const highestSchools = sorted.filter(item => item[key] === maxVal).map(item => item.nama).join(', ');
-
-  const fmtMin = isRupiah ? formatRupiah(minVal) : formatAngka(minVal);
-  const fmtMax = isRupiah ? formatRupiah(maxVal) : formatAngka(maxVal);
-
-  // 4. Tambahkan info tambahan jika ada sekolah yang bernilai 0
-  const zeroLabel = isRupiah ? 'Rp 0 / tidak berlaku' : '0 / belum mengisi';
-  const zeroNote = zeroCount > 0
-    ? `<span class="block text-[9px] text-slate-400 font-normal mt-0.5">(${zeroCount} sekolah ${zeroLabel})</span>`
-    : '';
-
-  return {
-    min: `${lowestSchools} (${fmtMin})${zeroNote}`,
-    max: `${highestSchools} (${fmtMax})`
-  };
-}
+        if (!arr || arr.length === 0) return { min: '-', max: '-' };
+        const validArr = arr.filter(item => (Number(item[key]) || 0) > 0);
+        const zeroCount = arr.length - validArr.length;
+        if (validArr.length === 0) {
+          return {
+            min: '<span class="text-slate-400 italic">Tidak ada data</span>',
+            max: '<span class="text-slate-400 italic">Tidak ada data</span>'
+          };
+        }
+        const sorted = [...validArr].sort((a, b) => a[key] - b[key]);
+        const minVal = sorted[0][key];
+        const maxVal = sorted[sorted.length - 1][key];
+        const lowestSchools = sorted.filter(item => item[key] === minVal).map(item => item.nama).join(', ');
+        const highestSchools = sorted.filter(item => item[key] === maxVal).map(item => item.nama).join(', ');
+        const fmtMin = isRupiah ? formatRupiah(minVal) : formatAngka(minVal);
+        const fmtMax = isRupiah ? formatRupiah(maxVal) : formatAngka(maxVal);
+        const zeroNote = zeroCount > 0 ? `<span class="block text-[9px] text-slate-400 font-normal mt-0.5">(${zeroCount} sekolah Rp 0 / belum mengisi)</span>` : '';
+        return { min: `${lowestSchools} (${fmtMin})${zeroNote}`, max: `${highestSchools} (${fmtMax})` };
+      }
 
       const an = stats.analysisList || [];
-
-      // Helper RPSS, Pendidik, Tendik (Tetap Gelondongan)
       const compRpss = getMinMax(an, 'rpss', true);
       const compPendidik = getMinMax(an, 'pendidik', false);
       const compTendik = getMinMax(an, 'tendik', false);
-
-      // Helper DOP Bulanan
-      const compDU7 = getMinMax(an, 'dopUmum7', true);
-      const compDU8 = getMinMax(an, 'dopUmum8', true);
-      const compDU9 = getMinMax(an, 'dopUmum9', true);
-      const compDT7 = getMinMax(an, 'dopTniau7', true);
-      const compDT8 = getMinMax(an, 'dopTniau8', true);
-      const compDT9 = getMinMax(an, 'dopTniau9', true);
-
-      // Helper DOP Tahunan
-      const compDUT7 = getMinMax(an, 'dopUmumThn7', true);
-      const compDUT8 = getMinMax(an, 'dopUmumThn8', true);
-      const compDUT9 = getMinMax(an, 'dopUmumThn9', true);
-      const compDTT7 = getMinMax(an, 'dopTniauThn7', true);
-      const compDTT8 = getMinMax(an, 'dopTniauThn8', true);
-      const compDTT9 = getMinMax(an, 'dopTniauThn9', true);
-
-      // Helper DSP SPMB
-      const compDsp1 = getMinMax(an, 'dspGel1', true);
-      const compDsp2 = getMinMax(an, 'dspGel2', true);
-      const compDsp3 = getMinMax(an, 'dspGel3', true);
-
+      const compDU7 = getMinMax(an, 'dopUmum7', true), compDU8 = getMinMax(an, 'dopUmum8', true), compDU9 = getMinMax(an, 'dopUmum9', true);
+      const compDT7 = getMinMax(an, 'dopTniau7', true), compDT8 = getMinMax(an, 'dopTniau8', true), compDT9 = getMinMax(an, 'dopTniau9', true);
+      const compDUT7 = getMinMax(an, 'dopUmumThn7', true), compDUT8 = getMinMax(an, 'dopUmumThn8', true), compDUT9 = getMinMax(an, 'dopUmumThn9', true);
+      const compDTT7 = getMinMax(an, 'dopTniauThn7', true), compDTT8 = getMinMax(an, 'dopTniauThn8', true), compDTT9 = getMinMax(an, 'dopTniauThn9', true);
+      const compDsp1 = getMinMax(an, 'dspGel1', true), compDsp2 = getMinMax(an, 'dspGel2', true), compDsp3 = getMinMax(an, 'dspGel3', true);
       const getPct = (count) => TOTAL_SMP_ANGKASA > 0 ? ((count / TOTAL_SMP_ANGKASA) * 100).toFixed(1) + '%' : '0%';
 
-      const akreditasiPanel = `
-        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
-          <div class="flex items-center justify-between border-b pb-2">
-            <h4 class="font-bold text-slate-800 text-xs flex items-center gap-2">
-              <i data-lucide="award" class="w-4 h-4 text-brand-blue"></i> PROFIL AKREDITASI SEKOLAH GLOBAL
-            </h4>
-            <span class="text-[10px] font-semibold bg-slate-100 text-slate-500 px-2 py-1 rounded-lg border border-slate-200">Basis: 15 SMP Angkasa</span>
-          </div>
-          <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
-            <div class="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-emerald-700 mb-1">A (Unggul)</span><div class="text-xl font-black text-emerald-800">${formatAngka(countA)}</div><div class="text-[10px] font-semibold text-emerald-600 mt-0.5">${getPct(countA)}</div></div>
-            <div class="bg-blue-50/50 border border-blue-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-brand-blue mb-1">B (Baik)</span><div class="text-xl font-black text-blue-800">${formatAngka(countB)}</div><div class="text-[10px] font-semibold text-blue-600 mt-0.5">${getPct(countB)}</div></div>
-            <div class="bg-amber-50/50 border border-amber-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-amber-700 mb-1">C (Cukup Baik)</span><div class="text-xl font-black text-amber-800">${formatAngka(countC)}</div><div class="text-[10px] font-semibold text-amber-600 mt-0.5">${getPct(countC)}</div></div>
-            <div class="bg-rose-50/50 border border-rose-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-rose-700 mb-1">Tidak Terakreditasi</span><div class="text-xl font-black text-rose-800">${formatAngka(countTT)}</div><div class="text-[10px] font-semibold text-rose-600 mt-0.5">${getPct(countTT)}</div></div>
-            <div class="bg-slate-50/50 border border-slate-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-slate-700 mb-1">Belum Mengisi</span><div class="text-xl font-black text-slate-800">${formatAngka(countBelum)}</div><div class="text-[10px] font-semibold text-slate-500 mt-0.5">${getPct(countBelum)}</div></div>
+      return `
+        <div class="space-y-6">
+          <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-6">
+            <div class="flex items-center justify-between border-b pb-3.5">
+              <div>
+                <h3 class="font-bold text-slate-800 text-base flex items-center gap-2"><i data-lucide="sparkles" class="w-5 h-5 text-brand-orange"></i> Analisis & Insight Eksekutif</h3>
+                <p class="text-xs text-slate-500">Indikator strategis kapasitas rombel, unit revenue, rasio SDM, funnel SPMB, dan kepatuhan dokumen.</p>
+              </div>
+              <span class="text-xs font-bold bg-amber-100 text-amber-900 px-3.5 py-1.5 rounded-full border border-amber-200">Executive View</span>
+            </div>
+
+            <!-- 4 KPI UTAMA -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+              <div class="bg-blue-50/70 border border-blue-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Total Proyeksi Kas / Thn</span>
+                <h4 class="text-lg font-black text-brand-blue">${formatRupiah(stats.grandTotalPenerimaanThn)}</h4>
+                <span class="text-[10px] font-semibold text-blue-700 block">Rata-rata: ${formatRupiah(nasionalUnitRevenue)} / siswa</span>
+              </div>
+              <div class="bg-emerald-50/70 border border-emerald-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Kepatuhan 13 Berkas Wajib</span>
+                <h4 class="text-lg font-black text-emerald-700">${formatAngka(complianceRate)}% Valid</h4>
+                <span class="text-[10px] font-semibold text-emerald-700 block">${formatAngka(totalValidDocs)} dari ${formatAngka(totalDocSlots)} berkas</span>
+              </div>
+              <div class="bg-amber-50/70 border border-amber-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Rata-Rata Siswa / Rombel</span>
+                <h4 class="text-lg font-black text-amber-700">${avgSiswaPerRombel} Siswa</h4>
+                <span class="text-[10px] font-semibold text-amber-700 block">${overCapacitySchools.length} padat • ${underCapacitySchools.length} minim</span>
+              </div>
+              <div class="bg-rose-50/70 border border-rose-200 p-4 rounded-2xl space-y-1">
+                <span class="text-slate-500 font-semibold block">Konversi Daftar Ulang SPMB</span>
+                <h4 class="text-lg font-black text-rose-700">${nasionalSpmbConv}%</h4>
+                <span class="text-[10px] font-semibold text-rose-700 block">${formatAngka(totSpmbDU)} DU dari ${formatAngka(totSpmbP)} pendaftar</span>
+              </div>
+            </div>
+
+            <!-- BARIS 1: DETEKSI KAPASITAS ROMBEL & BOTTLENECK DOKUMEN -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                <h4 class="font-bold text-slate-800 flex items-center gap-1.5 border-b pb-2"><i data-lucide="layers" class="w-4 h-4 text-brand-blue"></i> Deteksi Ketimpangan Kapasitas Rombel</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="bg-white p-3 rounded-xl border border-rose-200 space-y-1">
+                    <span class="font-bold text-rose-700 block text-[11px]">Kelas Padat (&gt; 32 Siswa/Rmbl)</span>
+                    ${overCapacitySchools.length === 0 ? '<p class="text-[11px] text-slate-400 italic">Tidak ada kelas overcapacity.</p>' : overCapacitySchools.map(x => `<div class="text-[11px] text-slate-700">• <strong>${x.nama}</strong> (${x.avg}/rmbl)</div>`).join('')}
+                  </div>
+                  <div class="bg-white p-3 rounded-xl border border-amber-200 space-y-1">
+                    <span class="font-bold text-amber-700 block text-[11px]">Kelas Minim (&lt; 20 Siswa/Rmbl)</span>
+                    ${underCapacitySchools.length === 0 ? '<p class="text-[11px] text-slate-400 italic">Tidak ada kelas under-capacity.</p>' : underCapacitySchools.map(x => `<div class="text-[11px] text-slate-700">• <strong>${x.nama}</strong> (${x.avg}/rmbl)</div>`).join('')}
+                  </div>
+                </div>
+              </div>
+
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                <h4 class="font-bold text-slate-800 flex items-center gap-1.5 border-b pb-2"><i data-lucide="file-warning" class="w-4 h-4 text-rose-600"></i> Top 3 Dokumen Paling Banyak Belum Valid</h4>
+                <div class="space-y-2">
+                  ${topBottleneckDocs.map(([docName, count], i) => `
+                    <div class="bg-white p-2.5 rounded-xl border border-slate-200 flex items-center justify-between">
+                      <span class="font-semibold text-slate-700">${i + 1}. ${docName}</span>
+                      <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">${count} / ${list.length} Sekolah Belum Valid</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <!-- BARIS 2: ANALISIS UNIT REVENUE, PROPORSI KAS & KETERGANTUNGAN GPW -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="pie-chart" class="w-4 h-4 text-emerald-600"></i> Proporsi Sumber Kas Nasional</h4>
+                <div class="space-y-1.5 text-[11px]">
+                  <div class="flex justify-between"><span>DOP Bulanan (12 Bln):</span><strong>${formatRupiah(sumDopSetahun)} (${pctKas(sumDopSetahun)}%)</strong></div>
+                  <div class="flex justify-between"><span>DOP Tahunan Rutin:</span><strong>${formatRupiah(sumDopTahunan)} (${pctKas(sumDopTahunan)}%)</strong></div>
+                  <div class="flex justify-between"><span>Penerimaan DSP SPMB:</span><strong>${formatRupiah(sumDSP)} (${pctKas(sumDSP)}%)</strong></div>
+                  <div class="flex justify-between"><span>Sumber Dana RPSS:</span><strong>${formatRupiah(sumRPSS)} (${pctKas(sumRPSS)}%)</strong></div>
+                </div>
+              </div>
+
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="wallet" class="w-4 h-4 text-brand-blue"></i> Unit Revenue per Siswa / Thn</h4>
+                <div class="text-[11px] space-y-1">
+                  <span class="font-bold text-emerald-700 block">Tertinggi:</span>
+                  ${topRev.length === 0 ? '<span class="text-slate-400 italic">Belum ada data</span>' : topRev.map(x => `<div class="truncate">▲ ${x.nama}: <strong>${formatRupiah(x.unitRevenue)}</strong></div>`).join('')}
+                  <span class="font-bold text-rose-600 block pt-1">Terendah:</span>
+                  ${lowRev.length === 0 ? '<span class="text-slate-400 italic">Belum ada data</span>' : lowRev.map(x => `<div class="truncate">▼ ${x.nama}: <strong>${formatRupiah(x.unitRevenue)}</strong></div>`).join('')}
+                </div>
+              </div>
+
+              <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                <h4 class="font-bold text-slate-800 border-b pb-1.5 flex items-center gap-1.5"><i data-lucide="users-round" class="w-4 h-4 text-violet-600"></i> Ketergantungan Guru GPW Tertinggi</h4>
+                <div class="text-[11px] space-y-1.5">
+                  ${topGpwSchools.length === 0 ? '<p class="text-slate-400 italic">Belum ada data GPW.</p>' : topGpwSchools.map(x => `
+                    <div class="bg-white p-2 rounded-xl border border-slate-200 flex justify-between items-center">
+                      <span class="font-semibold text-slate-700 truncate pr-2">${x.nama}</span>
+                      <span class="font-bold text-violet-700 shrink-0">${x.gpw}/${x.totalGuru} (${x.gpwPct.toFixed(1)}%)</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <!-- BARIS 3: FUNNEL & TREN BULANAN SPMB -->
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+              <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                <h4 class="font-bold text-slate-800 text-xs flex items-center gap-1.5"><i data-lucide="trending-up" class="w-4 h-4 text-brand-orange"></i> Tren Bulanan & Funnel SPMB (Januari – Desember)</h4>
+                <div class="flex gap-3 text-[11px] font-bold">
+                  <span class="text-blue-700">Pendaftar: ${formatAngka(totSpmbP)}</span>
+                  <span class="text-amber-700">Diterima: ${formatAngka(totSpmbD)}</span>
+                  <span class="text-emerald-700">Daftar Ulang: ${formatAngka(totSpmbDU)}</span>
+                </div>
+              </div>
+              <div class="relative h-60 w-full bg-white p-3 rounded-xl border border-slate-200">
+                <canvas id="chartSpmbAnalisis"></canvas>
+              </div>
+            </div>
+
+            <!-- PROFIL AKREDITASI GLOBAL -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b pb-2">
+                <h4 class="font-bold text-slate-800 text-xs flex items-center gap-2"><i data-lucide="award" class="w-4 h-4 text-brand-blue"></i> PROFIL AKREDITASI SEKOLAH GLOBAL</h4>
+                <span class="text-[10px] font-semibold bg-slate-100 text-slate-500 px-2 py-1 rounded-lg border border-slate-200">Basis: 15 SMP Angkasa</span>
+              </div>
+              <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+                <div class="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-emerald-700 mb-1">A (Unggul)</span><div class="text-xl font-black text-emerald-800">${formatAngka(countA)}</div><div class="text-[10px] font-semibold text-emerald-600 mt-0.5">${getPct(countA)}</div></div>
+                <div class="bg-blue-50/50 border border-blue-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-brand-blue mb-1">B (Baik)</span><div class="text-xl font-black text-blue-800">${formatAngka(countB)}</div><div class="text-[10px] font-semibold text-blue-600 mt-0.5">${getPct(countB)}</div></div>
+                <div class="bg-amber-50/50 border border-amber-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-amber-700 mb-1">C (Cukup Baik)</span><div class="text-xl font-black text-amber-800">${formatAngka(countC)}</div><div class="text-[10px] font-semibold text-amber-600 mt-0.5">${getPct(countC)}</div></div>
+                <div class="bg-rose-50/50 border border-rose-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-rose-700 mb-1">Tidak Terakreditasi</span><div class="text-xl font-black text-rose-800">${formatAngka(countTT)}</div><div class="text-[10px] font-semibold text-rose-600 mt-0.5">${getPct(countTT)}</div></div>
+                <div class="bg-slate-50/50 border border-slate-200 rounded-xl p-3"><span class="block text-[11px] font-bold text-slate-700 mb-1">Belum Mengisi</span><div class="text-xl font-black text-slate-800">${formatAngka(countBelum)}</div><div class="text-[10px] font-semibold text-slate-500 mt-0.5">${getPct(countBelum)}</div></div>
+              </div>
+            </div>
+
+            <!-- KOMPARASI TERTINGGI & TERENDAH PER KOMPONEN -->
+            <div class="border-t pt-4 space-y-3">
+              <h4 class="font-bold text-slate-800 text-xs uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="bar-chart-3" class="w-4 h-4 text-brand-blue"></i> Komparasi Tertinggi & Terendah per Komponen Sekolah</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Umum</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDU7.max}</div><div class="text-rose-600">▼ ${compDU7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDU8.max}</div><div class="text-rose-600">▼ ${compDU8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDU9.max}</div><div class="text-rose-600">▼ ${compDU9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Anak TNI-AU</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDT7.max}</div><div class="text-rose-600">▼ ${compDT7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDT8.max}</div><div class="text-rose-600">▼ ${compDT8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDT9.max}</div><div class="text-rose-600">▼ ${compDT9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Umum</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDUT7.max}</div><div class="text-rose-600">▼ ${compDUT7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDUT8.max}</div><div class="text-rose-600">▼ ${compDUT8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDUT9.max}</div><div class="text-rose-600">▼ ${compDUT9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Anak TNI-AU</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700">▲ ${compDTT7.max}</div><div class="text-rose-600">▼ ${compDTT7.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700">▲ ${compDTT8.max}</div><div class="text-rose-600">▼ ${compDTT8.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700">▲ ${compDTT9.max}</div><div class="text-rose-600">▼ ${compDTT9.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Tarif DSP SPMB</span>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Gelombang I</strong><div class="text-emerald-700">▲ ${compDsp1.max}</div><div class="text-rose-600">▼ ${compDsp1.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Gelombang II</strong><div class="text-emerald-700">▲ ${compDsp2.max}</div><div class="text-rose-600">▼ ${compDsp2.min}</div></div>
+                  <div class="text-[10px]"><strong class="text-slate-600 block">Gelombang III</strong><div class="text-emerald-700">▲ ${compDsp3.max}</div><div class="text-rose-600">▼ ${compDsp3.min}</div></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Total Dana RPSS</span>
+                  <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compRpss.max}</div>
+                  <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compRpss.min}</div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Total Pendidik (Guru)</span>
+                  <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compPendidik.max}</div>
+                  <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compPendidik.min}</div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                  <span class="font-bold text-slate-700 block border-b pb-1">Total Tendik</span>
+                  <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compTendik.max}</div>
+                  <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compTendik.min}</div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       `;
-
-      const komparasiHtml = `
-        <div class="border-t pt-4 space-y-3">
-          <h4 class="font-bold text-slate-800 text-xs uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="trending-up" class="w-4 h-4 text-brand-blue"></i> Komparasi Tertinggi & Terendah per Komponen Sekolah</h4>
-          
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            
-            <!-- 1. DOP Bulanan Umum -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Umum</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDU7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDU7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDU8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDU8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDU9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDU9.min}</div></div>
-            </div>
-
-            <!-- 2. DOP Bulanan TNI-AU -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Bulanan Anak TNI-AU</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDT7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDT7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDT8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDT8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDT9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDT9.min}</div></div>
-            </div>
-
-            <!-- 3. DOP Tahunan Umum -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Umum</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDUT7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDUT7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDUT8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDUT8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDUT9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDUT9.min}</div></div>
-            </div>
-
-            <!-- 4. DOP Tahunan TNI-AU -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">DOP Tahunan Anak TNI-AU</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VII</strong><div class="text-emerald-700 leading-tight">▲ ${compDTT7.max}</div><div class="text-rose-600 leading-tight">▼ ${compDTT7.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas VIII</strong><div class="text-emerald-700 leading-tight">▲ ${compDTT8.max}</div><div class="text-rose-600 leading-tight">▼ ${compDTT8.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Kelas IX</strong><div class="text-emerald-700 leading-tight">▲ ${compDTT9.max}</div><div class="text-rose-600 leading-tight">▼ ${compDTT9.min}</div></div>
-            </div>
-
-            <!-- 5. Tarif DSP SPMB -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <span class="font-bold text-slate-700 block border-b pb-1">Tarif DSP SPMB</span>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Gelombang I</strong><div class="text-emerald-700 leading-tight">▲ ${compDsp1.max}</div><div class="text-rose-600 leading-tight">▼ ${compDsp1.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Gelombang II</strong><div class="text-emerald-700 leading-tight">▲ ${compDsp2.max}</div><div class="text-rose-600 leading-tight">▼ ${compDsp2.min}</div></div>
-              <div class="text-[10px] space-y-0.5"><strong class="text-slate-600 block">Gelombang III</strong><div class="text-emerald-700 leading-tight">▲ ${compDsp3.max}</div><div class="text-rose-600 leading-tight">▼ ${compDsp3.min}</div></div>
-            </div>
-
-            <!-- 6. Sumber Dana RPSS -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-              <span class="font-bold text-slate-700 block border-b pb-1">Total Dana RPSS</span>
-              <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compRpss.max}</div>
-              <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compRpss.min}</div>
-            </div>
-
-            <!-- 7. Jumlah Pendidik -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-              <span class="font-bold text-slate-700 block border-b pb-1">Total Pendidik (Guru)</span>
-              <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compPendidik.max}</div>
-              <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compPendidik.min}</div>
-            </div>
-
-            <!-- 8. Jumlah Tendik -->
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-              <span class="font-bold text-slate-700 block border-b pb-1">Total Tendik</span>
-              <div class="text-[11px] text-emerald-700 mt-2"><strong>Tertinggi:</strong><br>${compTendik.max}</div>
-              <div class="text-[11px] text-rose-600 mt-2"><strong>Terendah:</strong><br>${compTendik.min}</div>
-            </div>
-
-          </div>
-        </div>
-      `;
-
-      return '<div class="space-y-6"><div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-5"><div class="flex items-center justify-between border-b pb-3.5"><div><h3 class="font-bold text-slate-800 text-base flex items-center gap-2"><i data-lucide="sparkles" class="w-5 h-5 text-brand-orange"></i> Analisis & Insight Eksekutif</h3><p class="text-xs text-slate-500">Perbandingan komparatif otomatis antar sekolah di lingkungan Yasarini.</p></div><span class="text-xs font-bold bg-amber-100 text-amber-900 px-3.5 py-1.5 rounded-full border border-amber-200">Executive View</span></div><div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs"><div class="bg-blue-50/70 border border-blue-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Total Proyeksi Penerimaan/Thn</span><h4 class="text-lg font-black text-brand-blue">' + formatRupiah(stats.grandTotalPenerimaanThn) + '</h4></div><div class="bg-emerald-50/70 border border-emerald-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Kepatuhan Berkas Laporan</span><h4 class="text-lg font-black text-emerald-700">' + formatAngka(complianceRate) + '% Terverifikasi</h4></div><div class="bg-amber-50/70 border border-amber-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Rata-Rata Siswa / Rombel</span><h4 class="text-lg font-black text-amber-700">' + avgSiswaPerRombel + ' Siswa</h4></div><div class="bg-purple-50/70 border border-purple-200 p-4 rounded-2xl space-y-1"><span class="text-slate-500 font-semibold block">Total Sekolah Terdata</span><h4 class="text-lg font-black text-purple-700">' + formatAngka(stats.totalSekolah) + ' Sekolah</h4></div></div>' +
-      akreditasiPanel + 
-      komparasiHtml + 
-      '</div></div>';
     }
+
+    function renderAnalisisCharts(list) {
+      const ctx = document.getElementById('chartSpmbAnalisis');
+      if (!ctx) return;
+      if (chartSpmbAnalisisInstance) chartSpmbAnalisisInstance.destroy();
+
+      const bulanKeys = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'ags', 'sep', 'okt', 'nov', 'des'];
+      const bulanLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+
+      const dataP = bulanKeys.map(k => list.reduce((acc, s) => acc + (s.spmb?.detail?.[k]?.p || 0), 0));
+      const dataD = bulanKeys.map(k => list.reduce((acc, s) => acc + (s.spmb?.detail?.[k]?.d || 0), 0));
+      const dataDU = bulanKeys.map(k => list.reduce((acc, s) => acc + (s.spmb?.detail?.[k]?.du || 0), 0));
+
+      chartSpmbAnalisisInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: bulanLabels,
+          datasets: [
+            { label: 'Pendaftar', data: dataP, borderColor: '#0052cc', backgroundColor: 'rgba(0,82,204,0.1)', tension: 0.3, borderWidth: 2 },
+            { label: 'Diterima', data: dataD, borderColor: '#ffab00', backgroundColor: 'rgba(255,171,0,0.1)', tension: 0.3, borderWidth: 2 },
+            { label: 'Daftar Ulang', data: dataDU, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.15)', fill: true, tension: 0.3, borderWidth: 2.5 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11, weight: 'bold' } } } },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+    }
+    
     function renderValidasiModule(list) {
       let itemsHtml = '';
       if (list.length === 0) {
@@ -2825,7 +2957,7 @@ sortedDopLainnya.forEach(item => {
             // FIX: Ganti break-all jadi break-words
             docCards += '<div class="p-4 rounded-2xl border bg-white shadow-sm flex flex-col justify-between gap-3"><div class="space-y-2"><div class="flex items-start justify-between gap-2 border-b pb-2"><span class="font-bold text-slate-800 text-xs leading-snug break-words flex-1 min-w-0 pr-1.5">' + d.label + '</span><div class="shrink-0">' + renderStatusBadge(docObj.status) + '</div></div><div class="text-[11px] text-slate-500">Berkas: <strong class="text-slate-700 block truncate">' + (docObj.fileName || 'Belum ada file') + '</strong>' + fileActions + '</div><div><label class="block text-[10px] font-semibold text-slate-500 mb-1">Catatan / Revisi Pusat:</label><input type="text" id="note_' + s.npsn + '_' + d.key + '" value="' + (docObj.notes || '') + '" class="w-full p-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-brand-blue outline-none"></div></div><div class="flex items-center gap-2 pt-2 border-t border-slate-100"><button onclick="updateSingleDocStatus(\'' + s.npsn + '\', \'' + d.key + '\', \'Valid\')" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold py-2 px-2 rounded-xl transition text-center shadow-sm">Setujui (Valid)</button><button onclick="updateSingleDocStatus(\'' + s.npsn + '\', \'' + d.key + '\', \'Perlu Perbaikan\')" class="flex-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold py-2 px-2 rounded-xl transition text-center shadow-sm">Minta Perbaikan</button></div></div>';          });
 
-          itemsHtml += '<div class="p-5 border rounded-2xl space-y-4 bg-slate-50/50 shadow-sm"><div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3.5"><div><div class="flex items-center gap-2"><h4 class="font-bold text-brand-blue text-sm">' + s.nama + '</h4>' + revBadge + '</div><p class="text-xs text-slate-500 mt-0.5">NPSN: ' + s.npsn + ' | Verifikasi Dokumen & Laporan</p></div><div><button onclick="showDetailModal(\'' + s.npsn + '\')" class="bg-blue-50 hover:bg-blue-100 text-brand-blue border border-blue-200 text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition flex items-center gap-1"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Periksa Isian Lengkap</button></div></div><div class="space-y-3"><h5 class="font-bold text-slate-800 text-xs border-b pb-1 flex items-center gap-1.5 text-brand-blue"><i data-lucide="file-check-2" class="w-4 h-4"></i> A. Validasi Berkas Dokumen Akreditasi & SK Legalitas:</h5><div class="grid grid-cols-1 md:grid-cols-3 gap-4">' + legalitasCards + '</div></div><div class="space-y-3 pt-2"><h5 class="font-bold text-slate-800 text-xs border-b pb-1 flex items-center gap-1.5 text-brand-blue"><i data-lucide="files" class="w-4 h-4"></i> B. Validasi 9 Dokumen Laporan Wajib Sekolah:</h5><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">' + docCards + '</div></div></div>';
+          itemsHtml += '<div class="p-5 border rounded-2xl space-y-4 bg-slate-50/50 shadow-sm"><div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3.5"><div><div class="flex items-center gap-2"><h4 class="font-bold text-brand-blue text-sm">' + s.nama + '</h4>' + revBadge + '</div><p class="text-xs text-slate-500 mt-0.5">NPSN: ' + s.npsn + ' | Verifikasi Dokumen & Laporan</p></div><div><button onclick="showDetailModal(\'' + s.npsn + '\')" class="bg-blue-50 hover:bg-blue-100 text-brand-blue border border-blue-200 text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition flex items-center gap-1"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Periksa Isian Lengkap</button></div></div><div class="space-y-3"><h5 class="font-bold text-slate-800 text-xs border-b pb-1 flex items-center gap-1.5 text-brand-blue"><i data-lucide="file-check-2" class="w-4 h-4"></i> A. Validasi Berkas Dokumen Akreditasi & SK Legalitas:</h5><div class="grid grid-cols-1 md:grid-cols-3 gap-4">' + legalitasCards + '</div></div><div class="space-y-3 pt-2"><h5 class="font-bold text-slate-800 text-xs border-b pb-1 flex items-center gap-1.5 text-brand-blue"><i data-lucide="files" class="w-4 h-4"></i> B. Validasi 10 Dokumen Laporan Wajib Sekolah:</h5><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">' + docCards + '</div></div></div>';
         });
       }
 
