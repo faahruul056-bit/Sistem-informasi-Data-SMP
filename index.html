@@ -493,7 +493,7 @@ function getSchoolMetrics(s) {
                    ((keu.dspGel2 || 0) * (keu.dspSiswa2 || 0)) +
                    ((keu.dspGel3 || 0) * (keu.dspSiswa3 || 0)) + dspLain;
   const totalRPSS = (keu.rpssSumber01 || 0) + (keu.rpssSumber02 || 0) + (keu.rpssSumber03 || 0);
-  const grandTotalKas = totalDopSetahun + totalDopTahunanRutin + totalDSP + totalRPSS;
+  const grandTotalKas = totalDopSetahun + totalDopTahunanRutin + totalDSP;
   const unitRevenue = totalSiswa > 0 ? Math.round(grandTotalKas / totalSiswa) : 0;
 
   // SPMB
