@@ -1500,6 +1500,7 @@ function toggleMobileMenu() {
         container.innerHTML = renderDokumenTambahanModule(list);
       } else if (page === 'analisis') {
         container.innerHTML = renderAnalisisModule(list, stats);
+        setTimeout(() => renderAnalisisCharts(list), 50);
       } else if (page === 'validasi') {
         container.innerHTML = renderValidasiModule(list);
       } else if (page === 'laporan') {
@@ -1511,6 +1512,141 @@ function toggleMobileMenu() {
       lucide.createIcons();
     }
 
+function setDashboardChartMode(mode) {
+      dashboardChartMode = mode;
+      const list = getFilteredData();
+      const stats = calcStats(list);
+      const { role, npsn } = parseRoleInfo();
+      renderDashboardCharts(list, stats, role, npsn);
+    }
+
+    function renderDashboardCharts(list, stats, role, npsn) {
+      const ctx1 = document.getElementById('chartSiswa');
+      if (ctx1) {
+        if (chartSiswaInstance) chartSiswaInstance.destroy();
+
+        const taKeys = Object.keys(db).sort();
+        const activeMode = (role === 'SEKOLAH')
+          ? 'multi_tahun'
+          : (dashboardChartMode === 'auto' ? (taKeys.length > 1 ? 'multi_tahun' : 'per_sekolah') : dashboardChartMode);
+
+        const btnSekolah = document.getElementById('btnChartPerSekolah');
+        const btnTahun = document.getElementById('btnChartMultiTahun');
+        const heading = document.getElementById('chartSiswaHeading');
+
+        if (btnSekolah && btnTahun) {
+          btnSekolah.className = activeMode === 'per_sekolah' ? 'px-2.5 py-1 rounded-lg bg-brand-blue text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900';
+          btnTahun.className = activeMode === 'multi_tahun' ? 'px-2.5 py-1 rounded-lg bg-brand-blue text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900';
+        }
+
+        if (activeMode === 'per_sekolah') {
+          if (heading) heading.innerHTML = '<i data-lucide="bar-chart-horizontal" class="w-4 h-4 text-brand-blue"></i> Perbandingan Jumlah Siswa per Sekolah';
+          const sortedList = [...list].sort((a, b) => getSchoolMetrics(b).totalSiswa - getSchoolMetrics(a).totalSiswa);
+          const labels = sortedList.map(s => s.nama.replace(/^SMP ANGKASA\s+/i, '').replace(/^MTs ANGKASA\s+/i, 'MTs '));
+          const values = sortedList.map(s => getSchoolMetrics(s).totalSiswa);
+
+          chartSiswaInstance = new Chart(ctx1, {
+            type: 'bar',
+            data: {
+              labels: labels,
+              datasets: [{
+                label: 'Total Siswa',
+                data: values,
+                backgroundColor: '#0052cc',
+                borderRadius: 4
+              }]
+            },
+            options: {
+              indexAxis: 'y',
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                y: { ticks: { font: { size: 10, weight: '600' } }, grid: { display: false } }
+              }
+            }
+          });
+        } else {
+          if (heading) heading.innerHTML = '<i data-lucide="trending-up" class="w-4 h-4 text-brand-blue"></i> Tren Siswa per Tahun Ajaran';
+          const chartLabels = [];
+          const chartDataSiswa = [];
+
+          taKeys.forEach(taYear => {
+            chartLabels.push(taYear);
+            if (role === 'SEKOLAH') {
+              const schoolTA = db[taYear].find(s => s.npsn === npsn);
+              chartDataSiswa.push(schoolTA ? getSchoolMetrics(schoolTA).totalSiswa : 0);
+            } else {
+              let sum = 0;
+              (db[taYear] || []).forEach(s => {
+                if (s.npsn !== 'PUSAT' && s.npsn !== '-') sum += getSchoolMetrics(s).totalSiswa;
+              });
+              chartDataSiswa.push(sum);
+            }
+          });
+
+          chartSiswaInstance = new Chart(ctx1, {
+            type: taKeys.length > 1 ? 'line' : 'bar',
+            data: {
+              labels: chartLabels,
+              datasets: [{
+                label: 'Jumlah Siswa',
+                data: chartDataSiswa,
+                backgroundColor: 'rgba(0, 82, 204, 0.15)',
+                borderColor: '#0052cc',
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.3,
+                borderRadius: 6
+              }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+          });
+        }
+      }
+
+      const ctx2 = document.getElementById('chartSDM');
+      if (ctx2) {
+        if (chartSdmInstance) chartSdmInstance.destroy();
+        const dataGuru = [stats.totalGTY, stats.totalCGTY, stats.totalDPK, stats.totalGPW];
+        const totalSemuaGuru = dataGuru.reduce((acc, val) => acc + val, 0);
+        const hitungPersen = (val) => totalSemuaGuru > 0 ? ((val / totalSemuaGuru) * 100).toFixed(1) : '0.0';
+
+        chartSdmInstance = new Chart(ctx2, {
+          type: 'doughnut',
+          data: {
+            labels: [
+              `GTY (${hitungPersen(stats.totalGTY)}%)`,
+              `CGTY (${hitungPersen(stats.totalCGTY)}%)`,
+              `DPK (${hitungPersen(stats.totalDPK)}%)`,
+              `GPW (${hitungPersen(stats.totalGPW)}%)`
+            ],
+            datasets: [{
+              data: dataGuru,
+              backgroundColor: ['#0052cc', '#10b981', '#ffab00', '#8b5cf6'],
+              borderWidth: 2,
+              borderColor: '#ffffff'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11, weight: 'bold' } } },
+              tooltip: {
+                callbacks: {
+                  title: (ctx) => ['GTY', 'CGTY', 'DPK', 'GPW'][ctx[0].dataIndex],
+                  label: (ctx) => ` Jumlah: ${formatAngka(ctx.raw || 0)} Guru (${hitungPersen(ctx.raw || 0)}%)`
+                }
+              }
+            }
+          }
+        });
+      }
+      lucide.createIcons();
+    }
+    
     function renderPengaturanPasswordModule() {
       return '<div class="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-4"><div class="border-b pb-3"><h3 class="font-bold text-slate-800 text-base flex items-center gap-2"><i data-lucide="key-round" class="w-5 h-5 text-brand-blue"></i> Pengaturan Kata Sandi Akun</h3><p class="text-xs text-slate-500">Ubah kata sandi login untuk akun Anda (<strong>' + currentSession.nama + '</strong>).</p></div><form onsubmit="handleUpdatePassword(event)" class="space-y-4 text-xs"><div><label class="block font-bold text-slate-600 mb-1">Kata Sandi Lama</label><input type="password" id="oldPassword" required placeholder="Masukkan kata sandi lama saat ini" class="w-full p-2.5 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-brand-blue font-medium"></div><div><label class="block font-bold text-slate-600 mb-1">Kata Sandi Baru</label><input type="password" id="newPassword" required placeholder="Masukkan kata sandi baru" class="w-full p-2.5 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-brand-blue font-medium"></div><div><label class="block font-bold text-slate-600 mb-1">Konfirmasi Kata Sandi Baru</label><input type="password" id="confirmNewPassword" required placeholder="Ketik ulang kata sandi baru" class="w-full p-2.5 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-brand-blue font-medium"></div><button type="submit" class="w-full bg-brand-blue hover:bg-brand-blueDark text-white font-bold py-2.5 rounded-xl shadow-sm transition text-xs">Simpan Kata Sandi Baru</button></form></div>';
     }
