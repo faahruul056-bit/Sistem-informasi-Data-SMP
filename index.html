@@ -6,9 +6,7 @@
   <title>SiData SMP Angkasa (Sistem Informasi Data SMP Angkasa)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script>
     let currentSession = JSON.parse(localStorage.getItem('sidsa_session_v10'));
@@ -453,11 +451,8 @@ function getSchoolMetrics(s) {
   const guruRasio = totalGuru - gpw;
   const rasioGuruSiswa = guruRasio > 0 ? (totalSiswa / guruRasio).toFixed(1) : '0';
   const gpwPct = totalGuru > 0 ? ((gpw / totalGuru) * 100) : 0;
-  const gpwPct = totalGuru > 0 ? ((gpw / totalGuru) * 100) : 0;
   const dpk = s.pendidik?.dpkPns || 0;
   const dpkPct = totalGuru > 0 ? ((dpk / totalGuru) * 100) : 0;
-
-  const totalTendik = (s.tendik?.L || 0) + (s.tendik?.P || 0);
 
   const totalTendik = (s.tendik?.L || 0) + (s.tendik?.P || 0);
   const rasioTendikSiswa = totalTendik > 0 ? (totalSiswa / totalTendik).toFixed(1) : '-';
